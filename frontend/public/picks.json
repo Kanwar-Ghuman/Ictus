@@ -113,14 +113,14 @@
     {
       "f1": "Mairon Santos",
       "f2": "Akbar Abdullaev",
-      "p_f1": 0.26680244399185343,
+      "p_f1": 0.2738589211618257,
       "line": null,
       "pick": {
         "winner": "Akbar Abdullaev",
-        "confidence": 0.7331975560081465,
+        "confidence": 0.7261410788381744,
         "method": "DEC",
         "round": null,
-        "exact_probability": 0.3462979421174332
+        "exact_probability": 0.3429650838686083
       },
       "weight_class": "Lightweight",
       "result": null,
@@ -247,15 +247,15 @@
     },
     {
       "f1": "Modestino Rodrigues",
-      "f2": "Matthieu Duclos",
-      "p_f1": 0.3930116913211559,
+      "f2": "Matthieu Letho Duclos",
+      "p_f1": 0.596208011154501,
       "line": null,
       "pick": {
-        "winner": "Matthieu Duclos",
-        "confidence": 0.6069883086788441,
+        "winner": "Modestino Rodrigues",
+        "confidence": 0.596208011154501,
         "method": "KO/TKO",
         "round": 1,
-        "exact_probability": 0.19949822858340946
+        "exact_probability": 0.23788730117713938
       },
       "weight_class": "Middleweight",
       "result": null,
@@ -273,16 +273,16 @@
       "winner": null
     },
     {
-      "f1": "Bruno Silva",
+      "f1": "Bruno Gustavo da Silva",
       "f2": "Jafel Filho",
-      "p_f1": 0.3548106591254003,
+      "p_f1": 0.2979973243881911,
       "line": null,
       "pick": {
         "winner": "Jafel Filho",
-        "confidence": 0.6451893408745997,
+        "confidence": 0.702002675611809,
         "method": "SUB",
         "round": 1,
-        "exact_probability": 0.1865472288210831
+        "exact_probability": 0.182503649799599
       },
       "weight_class": "Flyweight",
       "result": null,
@@ -301,15 +301,15 @@
     },
     {
       "f1": "Pavel Andrusca",
-      "f2": "Mahammadali Osmanli",
-      "p_f1": 0.8149583416566049,
+      "f2": "Mehemmedeli Osmanli",
+      "p_f1": 0.7705112819585318,
       "line": null,
       "pick": {
         "winner": "Pavel Andrusca",
-        "confidence": 0.8149583416566049,
+        "confidence": 0.7705112819585318,
         "method": "DEC",
         "round": null,
-        "exact_probability": 0.34023146105735075
+        "exact_probability": 0.3113038410131915
       },
       "weight_class": "Bantamweight",
       "result": null,
@@ -328,15 +328,15 @@
     },
     {
       "f1": "Marco Tulio",
-      "f2": "JunYong Park",
-      "p_f1": 0.6083561051782264,
+      "f2": "Park Jun-yong",
+      "p_f1": 0.7131376818887452,
       "line": null,
       "pick": {
         "winner": "Marco Tulio",
-        "confidence": 0.6083561051782264,
-        "method": "DEC",
-        "round": null,
-        "exact_probability": 0.29348588847803253
+        "confidence": 0.7131376818887452,
+        "method": "KO/TKO",
+        "round": 1,
+        "exact_probability": 0.2689025972753141
       },
       "weight_class": "Middleweight",
       "result": null,
