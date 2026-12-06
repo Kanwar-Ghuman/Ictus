@@ -612,6 +612,12 @@ def test_process_lease_and_record_rotation(tmp_path):
     for i in range(10):
         record("test", {"index": i})
     assert len(list(tmp_path.glob("observations.jsonl*"))) <= 8  # the live file and seven older
+    for i in range(10):
+        record("market_feed", {"index": i})
+    # The raw price stream rotates on its own and never pushes decisions out.
+    assert len(list(tmp_path.glob("market_feed.jsonl*"))) <= 4
+    assert len(list(tmp_path.glob("observations.jsonl*"))) <= 8
+    assert "market_feed" not in "".join(p.read_text() for p in tmp_path.glob("observations.jsonl*"))
 
 
 def test_rest_book_does_not_accept_cents_or_nan_as_dollars():
@@ -1043,3 +1049,90 @@ def test_market_details_are_reused_between_passes_but_prices_never_are(tmp_path)
     engine._contexts["WIN-0"] = (stamp, details | {"close_time": iso(10)}, multiplier)
     engine.tick()
     assert "clos" in engine.status()["decisions"][0]["reason"]
+
+
+def test_protecting_winnings_shrinks_every_cap_not_just_the_next_order():
+    common = dict(budget=D(12), remaining=D(12), phase_available=D(12), phase_pool=D(12),
+                  open_bouts=2, phase_bout_spent=D(0), bout_spent=D(0), policy=RiskPolicy())
+    full = bout_allowance(kelly=D("0.90"), **common)
+    assert full == D(3)                                               # the 25% ceiling
+    assert bout_allowance(kelly=D("0.90"), stake_share=D("0.5"), **common) == D("1.5")
+    # A retry after the half-size buy gets nothing more: the cap itself is halved.
+    assert bout_allowance(kelly=D("0.90"), stake_share=D("0.5"),
+                          **common | dict(phase_bout_spent=D("1.5"), bout_spent=D("1.5"))) == 0
+
+
+def _won_first_fight(tmp_path, name, protect_at, book=None):
+    """A two-fight card whose first fight already won $270 on a $200 budget."""
+    exchange = Exchange()
+    if book is not None:
+        exchange.get_orderbook = book
+    engine = TradingEngine(Ledger(tmp_path / name), exchange,
+                           policy=RiskPolicy(protect_profit_at=D(protect_at)))
+    engine.configure(request(two=True), card())
+    with engine.ledger.connection() as db:
+        db.execute(
+            "INSERT INTO orders(id,session_id,bout_id,ticker,side,count,price,reserved,spent,status,filled_count) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            ("seed", engine.session_id, "1", "WIN-0", "yes", 300, "0.1000", 0, 30_000_000,
+             "paper_filled", "300"))
+    final = feed()
+    final["data"][0].update(status="final", winner="Alpha Fighter")
+    final["data"][0]["fighter_a"]["winner"] = True
+    engine.update_feed(final)
+    engine.start()
+    engine.tick()
+    return engine
+
+
+def _second_fight(engine):
+    return sum(D(o["cost_dollars"]) for o in engine.status()["orders"] if o["bout_id"] == "2")
+
+
+def test_after_a_60_percent_night_the_rest_of_the_card_bets_half_size(tmp_path):
+    normal = _won_first_fight(tmp_path, "normal.db", "0")
+    careful = _won_first_fight(tmp_path, "careful.db", "0.60")
+    assert normal.status()["protecting_profit"] is None
+    assert careful.status()["protecting_profit"] == "270.00"        # 300 paid - $30 cost
+    assert "Protecting winnings" in careful.status()["message"]
+    assert _second_fight(normal) > 0
+    assert 0 < _second_fight(careful) <= _second_fight(normal) / 2 + D("0.51")
+    assert _second_fight(careful) <= D(200) * careful.policy.max_bout_fraction / 2
+
+
+def test_open_bets_do_not_count_toward_the_mark(tmp_path):
+    # Only finished fights count: bets still riding are not winnings yet.
+    engine = TradingEngine(Ledger(tmp_path / "x.db"), Exchange(),
+                           policy=RiskPolicy(protect_profit_at=D("0.01")))
+    engine.configure(request(two=True), card())
+    engine.update_feed(feed())
+    engine.start()
+    engine.tick()
+    assert engine.status()["orders"]
+    engine.tick()
+    assert engine.status()["protecting_profit"] is None
+
+
+def test_protecting_winnings_raises_the_edge_bar(tmp_path):
+    from octagon.trading.risk import edge_of
+
+    probe = _won_first_fight(tmp_path, "probe.db", "0")
+    decision = next(d for d in probe.status()["decisions"] if d["ticker"] == "WIN-1")
+    p_yes = D(str(decision["p_f1"]))
+    policy = RiskPolicy()
+    # The cheapest YES ask that leaves 3 to 5 cents of edge after fees.
+    ask = next(a for a in (p_yes - D(c) / 100 for c in range(3, 8))
+               if policy.min_net_edge <= edge_of(p_yes, a.quantize(D("0.01")), D(1), policy)[1]
+               < policy.protected_min_edge).quantize(D("0.01"))
+
+    def book(ticker):
+        # YES ask = 1 - best NO bid; a one-cent spread.
+        return {"orderbook_fp": {"yes_dollars": [[str(ask - D("0.01")), "100.00"]],
+                                 "no_dollars": [[str(1 - ask), "100.00"]]}}
+
+    normal = _won_first_fight(tmp_path, "normal.db", "0", book)
+    careful = _won_first_fight(tmp_path, "careful.db", "0.60", book)
+    assert _second_fight(normal) > 0
+    assert _second_fight(careful) == 0
+    reason = next(d for d in careful.status()["decisions"] if d["ticker"] == "WIN-1")["reason"]
+    assert "needs 5¢" in reason

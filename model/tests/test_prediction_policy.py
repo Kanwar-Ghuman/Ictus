@@ -21,6 +21,7 @@ def test_skill_mode_ignores_odds_rankings_and_sentiment(tmp_path, monkeypatch):
     frame = pd.concat([history, upcoming], ignore_index=True)
     monkeypatch.setattr(predict, "load_bouts", lambda conn: [])
     monkeypatch.setattr(predict, "load_tott", lambda conn: {})
+    monkeypatch.setattr(predict, "load_camps_for", lambda conn: None)
     monkeypatch.setattr(regional, "load_regional", lambda conn: {})
     monkeypatch.setattr(predict, "build_feature_rows", lambda *a, **kw: frame.to_dict("records"))
 

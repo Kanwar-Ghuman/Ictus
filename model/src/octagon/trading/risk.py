@@ -52,6 +52,12 @@ class RiskPolicy:
     # the model's longshot buys under 20 cents returned -52%, and a one-cent fee
     # is a fifth of a five-cent contract.
     min_price: Decimal = Decimal("0.20")
+    # In-fight only: never pay more than this. On the three real-money nights
+    # through November 14, 2026 the seven in-fight buys at 75 cents or more lost
+    # $16.05 of $18.55; every other bet together made $20.28. At 85 cents the
+    # fighter must win 86% of the time to break even, and ESPN's stats trail
+    # the knockdown that usually beats a favourite mid-fight.
+    max_inplay_price: Decimal = Decimal("0.75")
     # In-fight only: skip a side whose ask fell this much inside the window.
     # ESPN stats trail the broadcast, so a sliding price is news the model
     # has not seen yet.
@@ -73,6 +79,15 @@ class RiskPolicy:
     # when the model is good. Without this the last fights of a card took
     # whatever budget was left, however thin their edge.
     kelly_share: Decimal = Decimal("0.5")
+    # Protect a good night: once fights that have finished show a profit of
+    # this share of the budget, the rest of the card bets smaller and only on
+    # bigger edges (0 = off). On November 21, 2026 the bot was up $43.60 on
+    # $70 by mid-card, then gave back $17 on later bets; half stakes from
+    # there would have kept about $8.50 more. Every bet still has to clear its
+    # own edge, so this trades a little expected profit for keeping a big win.
+    protect_profit_at: Decimal = Decimal("0.60")
+    protected_stake_share: Decimal = Decimal("0.5")
+    protected_min_edge: Decimal = Decimal("0.05")
     # With in-fight trading on, pre-fight bets may use at most 1 - this share.
     inplay_reserve: Decimal = Decimal("0.30")
     # An order Kalshi never acknowledged and that cannot be found for this long
@@ -170,19 +185,22 @@ def contract_payout(probability: Decimal, draw_rate: Decimal) -> Decimal:
 def bout_allowance(*, kelly: Decimal, budget: Decimal, remaining: Decimal,
                    phase_available: Decimal, phase_pool: Decimal, open_bouts: int,
                    phase_bout_spent: Decimal, bout_spent: Decimal,
-                   policy: RiskPolicy, unit_cost: Decimal = ZERO) -> Decimal:
+                   policy: RiskPolicy, unit_cost: Decimal = ZERO,
+                   stake_share: Decimal = ONE) -> Decimal:
     """Dollars this fight may still use now.
 
     phase_pool: money for fights still open in this phase (unspent phase money
     plus what this phase already put on those open fights), split evenly.
     A fight with an edge and nothing on it yet in this phase may always buy one
     contract, so small budgets spread over long cards still trade.
+    stake_share shrinks every per-fight target and cap (not the money left), so
+    retries cannot creep back up to the full-size stake.
     """
     if open_bouts < 1 or kelly <= ZERO:
         return ZERO
     conviction = min(policy.max_slice_multiple, kelly / policy.full_slice_kelly)
-    target = phase_pool / open_bouts * conviction
-    kelly_stake = budget * kelly * policy.kelly_share
+    target = phase_pool / open_bouts * conviction * stake_share
+    kelly_stake = budget * kelly * policy.kelly_share * stake_share
     if phase_bout_spent <= ZERO:
         target = max(target, unit_cost)
     if bout_spent <= ZERO:
@@ -191,7 +209,7 @@ def bout_allowance(*, kelly: Decimal, budget: Decimal, remaining: Decimal,
     return max(ZERO, min(
         remaining,
         phase_available,
-        budget * policy.max_bout_fraction - bout_spent,
+        budget * policy.max_bout_fraction * stake_share - bout_spent,
         kelly_stake - bout_spent,
         target - phase_bout_spent,
     ))

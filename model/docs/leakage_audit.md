@@ -46,6 +46,13 @@ to data loading or feature code.
   a debut-date cutoff would erase regional history for fighters who have not
   yet fought in the UFC.
 
+- [x] **Gym features are pre-fight only on the results side.**
+  `CampBook.snapshot` counts a gym's UFC results dated before the fight and
+  never the fighter's own (`test_a_gym_record_leaves_out_the_fighter_and_the_future`,
+  `test_gym_features_are_point_in_time_by_truncation`). Membership is not:
+  Sherdog lists only a fighter's current gym, so older rows use today's gym.
+  See the known limitations below.
+
 - [x] **No duplicate fights across splits.**
   Pairwise disjoint `fight_id`s plus date monotonicity. Rematches that
   span splits are counted and kept.
@@ -65,5 +72,9 @@ to data loading or feature code.
   Wikipedia where a page was found; missing pages stay NaN.
 - Regional records are whatever Sherdog had when last scraped. A later
   correction to a 2015 record is invisible on a 2015-dated training row.
+- Gym membership is today's, from Sherdog, applied to every past fight. A
+  fighter who joined a strong gym after 2018 counts toward it for 2016 too.
+  Validation fights (2022-23) are close enough to today for this to be small.
+  A gym page is dropped when it lists none of the fighter's UFC bouts.
 - Sherdog name search takes the first match. Common names can resolve to
   the wrong person. Cards should be resolved via `--event-url`.

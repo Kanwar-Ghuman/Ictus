@@ -23,6 +23,7 @@ import re
 import threading
 import time
 import uuid
+from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -30,7 +31,7 @@ from typing import Any
 
 from octagon.inplay.live import BREAK_STATUS, fight_progress, held_without_threat
 from octagon.trading.guards import (
-    OTHER_SIDE, PriceTape, falling_price_reason, held_side, longshot_reason,
+    OTHER_SIDE, PriceTape, expensive_reason, falling_price_reason, held_side, longshot_reason,
 )
 from octagon.trading.kalshi import KalshiClient, KalshiOrderBook, KalshiTransportError
 from octagon.trading.ledger import Ledger
@@ -177,6 +178,8 @@ class TradingEngine:
         self.config: dict | None = None
         # ESPN results for this session's bouts, kept in the ledger for the tally.
         self.results: dict[str, dict] = {}
+        # Settled profit once it passes policy.protect_profit_at, else None.
+        self.protected: Decimal | None = None
         old = self.ledger.latest(mode)
         if old:
             self.session_id = old["id"]
@@ -447,9 +450,24 @@ class TradingEngine:
             return self.status()
 
     def _running_message(self) -> str:
-        return (f"{self.mode.title()} session running. "
+        text = (f"{self.mode.title()} session running. "
                 + ("In-fight reprices from the live clock and stats."
                    if self.inplay is not None else "In-progress bouts remain blocked."))
+        if self.protected is not None:
+            text += (f" Protecting winnings: up ${self.protected:.2f} on finished fights, "
+                     f"so the rest bets {self.policy.protected_stake_share:.0%} size and needs "
+                     f"{self.policy.protected_min_edge * 100:.0f}¢ of edge.")
+        return text
+
+    def _protected_profit(self, orders: list[dict]) -> Decimal | None:
+        """Profit on finished fights once it reaches protect_profit_at of the budget."""
+        share = self.policy.protect_profit_at
+        event = self.ledger.event(self.session_id)
+        if share <= 0 or not event:
+            return None
+        profit = decimal(session_results(orders, self.config["mappings"],
+                                         self.results)["profit_dollars"])
+        return profit if profit >= decimal(event["budget_dollars"]) * share else None
 
     def stop(self) -> dict:
         # Set before acquiring the tick lock so a slow read cannot delay the stop.
@@ -736,6 +754,11 @@ class TradingEngine:
                     return
                 orders = self.ledger.orders(self.session_id)
                 self.message = self._running_message()  # confirmed: back to normal
+            protected = self._protected_profit(orders)
+            if (protected is None) != (self.protected is None):
+                self.protected = protected
+                self.message = self._running_message()
+            self.protected = protected
             decisions = []
             for mapping in self.config["mappings"]:
                 if not self.running.is_set():
@@ -930,15 +953,20 @@ class TradingEngine:
         event = self.ledger.event(self.session_id)
         room = self._budget_room(orders, mapping, in_fight, event)
         owned = held_side(orders, mapping["ticker"])
+        policy, stake_share = self.policy, Decimal(1)
+        if self.protected is not None:
+            stake_share = policy.protected_stake_share
+            policy = replace(policy, min_net_edge=max(policy.min_net_edge,
+                                                      policy.protected_min_edge))
         best, refusal = None, None
         for side, probability in (("yes", p_yes), ("no", 1 - p_yes)):
             price, depth = quotes[side]
             unit_cost, edge, kelly = edge_of(probability, price, multiplier, self.policy)
-            allowance = bout_allowance(kelly=kelly, policy=self.policy,
-                                       unit_cost=unit_cost, **room)
+            allowance = bout_allowance(kelly=kelly, policy=policy, unit_cost=unit_cost,
+                                       stake_share=stake_share, **room)
             if best is None or edge > best[1]:
                 best = (side, edge, probability, unit_cost, allowance)
-            if edge < self.policy.min_net_edge:
+            if edge < policy.min_net_edge:
                 continue
             # The two asks sum to at least $1, so at most one side has an edge.
             refusal = self._guard(mapping, side, probability, price, spread, multiplier,
@@ -948,11 +976,11 @@ class TradingEngine:
             candidate = size_candidate(
                 side=side, probability=probability, price=price, depth=depth,
                 spread=spread, allowance=allowance,
-                fee_multiplier=multiplier, policy=self.policy,
+                fee_multiplier=multiplier, policy=policy,
             )
             if candidate:
                 return candidate
-        raise ValueError(refusal or self._no_trade_reason(mapping, spread, *best))
+        raise ValueError(refusal or self._no_trade_reason(mapping, spread, *best, policy=policy))
 
     def _guard(self, mapping: dict, side: str, probability: Decimal, price: Decimal,
                spread: Decimal, multiplier: Decimal, owned: str | None, *,
@@ -966,8 +994,9 @@ class TradingEngine:
             return reason
         if not in_fight:
             return self._lag_reason(mapping, side, probability, price, spread, multiplier)
-        reason = falling_price_reason(self.tape, mapping["ticker"], side, price,
-                                      time.monotonic(), self.policy, mid_round=mid_round)
+        reason = (expensive_reason(price, self.policy)
+                  or falling_price_reason(self.tape, mapping["ticker"], side, price,
+                                          time.monotonic(), self.policy, mid_round=mid_round))
         return reason or self._controlled_reason(mapping, side)
 
     def _lag_reason(self, mapping: dict, side: str, probability: Decimal, price: Decimal,
@@ -1004,17 +1033,20 @@ class TradingEngine:
         return yes if side == "yes" else (f2 if yes == f1 else f1)
 
     def _no_trade_reason(self, mapping: dict, spread: Decimal, side: str, edge: Decimal,
-                         probability: Decimal, unit_cost: Decimal, allowance: Decimal) -> str:
+                         probability: Decimal, unit_cost: Decimal, allowance: Decimal,
+                         *, policy: RiskPolicy | None = None) -> str:
+        policy = policy or self.policy
         yes, f1, f2 = mapping["yes_fighter"], mapping["f1"], mapping["f2"]
         name = yes if side == "yes" else (f2 if yes == f1 else f1)
         view = (f"model {probability:.0%} on {name} vs {unit_cost * 100:.0f}¢ all-in, "
                 f"edge {edge * 100:+.1f}¢")
-        if edge < self.policy.min_net_edge:
-            return f"No edge: {view} (needs {self.policy.min_net_edge * 100:.0f}¢)"
-        if spread > self.policy.max_spread:
+        if edge < policy.min_net_edge:
+            return f"No edge: {view} (needs {policy.min_net_edge * 100:.0f}¢)"
+        if spread > policy.max_spread:
             return f"Spread {spread * 100:.0f}¢ too wide; {view}"
         if allowance < unit_cost:
-            return f"This fight's budget share is used; {view}"
+            smaller = " (smaller stakes while protecting winnings)" if self.protected is not None else ""
+            return f"This fight's budget share is used{smaller}; {view}"
         return f"Not enough contracts offered; {view}"
 
     def _submit_demo(self, client_id: str, mapping: dict, candidate):
@@ -1199,6 +1231,8 @@ class TradingEngine:
                 "event": self.ledger.event(self.session_id) if self.session_id else None,
                 "readiness": {"live_enabled": self.mode == "live", "reasons": READINESS_REASONS},
                 "in_fight_enabled": self.inplay is not None,
+                "protecting_profit": (str(self.protected.quantize(Decimal("0.01")))
+                                      if self.protected is not None else None),
                 "max_budget_dollars": str(self.max_budget) if self.max_budget is not None else None,
                 "decisions": list(self.decisions),
                 "orders": orders,

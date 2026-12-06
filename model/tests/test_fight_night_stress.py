@@ -205,6 +205,9 @@ def check(night: Night):
         if order["status"] in FILLED:
             sides.setdefault(order["ticker"], set()).add(order["side"])
             assert D(order["price_dollars"]) >= policy.min_price, "bought a longshot"
+            if kind != "pre":
+                assert D(order["price_dollars"]) <= policy.max_inplay_price, \
+                    "paid over the in-fight ceiling"
     assert all(total <= BUDGET * policy.max_bout_fraction for total in by_fight.values()), \
         "one fight took more than its share"
     assert all(len(held) == 1 for held in sides.values()), "holds both fighters in one fight"

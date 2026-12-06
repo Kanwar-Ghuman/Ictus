@@ -12,6 +12,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from octagon.db.parsing import normalize_name
+from octagon.db.regional import _UFC_ORG
 from octagon.scraping.fighters import FOLD, _same_person
 
 
@@ -159,6 +160,98 @@ def event_fighter_urls(event_url: str,
         urls.setdefault(normalize_name(name),
                         f"{SHERDOG_BASE}{link['href']}")
     return urls
+
+
+def _parse_association(soup: "BeautifulSoup") -> Optional[str]:
+    """The gym or team a Sherdog profile lists under ASSOCIATION, if any.
+
+    Sherdog keeps one current association per fighter, not a history, so
+    this is where a fighter trains now (or trained last, if retired).
+    """
+    link = soup.select_one(".association-class a.association")
+    if link is None:
+        return None
+    name = " ".join(link.get_text(" ").split())
+    return name or None
+
+
+def fetch_associations(names: list[str], delay: float = 0.5,
+                       known_urls: Optional[dict[str, str]] = None):
+    """Yield one gym record per fighter: page URL, association and UFC dates.
+
+    The UFC fight dates on the page let the loader reject a namesake's page,
+    the same identity check the regional records use.
+    """
+    known_urls = known_urls or {}
+    session = _session()
+    for i, name in enumerate(sorted({n.strip() for n in names if n and n.strip()})):
+        if i:
+            time.sleep(delay)
+        key = normalize_name(name)
+        alias = SHERDOG_ALIASES.get(key, name)
+        record = {"name": name, "key": key, "sherdog_url": None, "association": None,
+                  "ufc_fights": [], "fetched": datetime.now().isoformat()}
+        url = (known_urls.get(key) or known_urls.get(normalize_name(alias))
+               or _search_sherdog(name, session))
+        if url:
+            time.sleep(delay)
+            try:
+                resp = session.get(url, timeout=30)
+                resp.raise_for_status()
+            except requests.RequestException:
+                yield record  # cached as a miss; a later run can retry with --retry-misses
+                continue
+            soup = BeautifulSoup(resp.text, "lxml")
+            record["sherdog_url"] = url
+            record["association"] = _parse_association(soup)
+            record["ufc_fights"] = [
+                {"date": f["date"], "org": f["org"]} for f in _parse_fight_table(soup)
+                if _UFC_ORG.search(f.get("org") or "")]
+        yield record
+
+
+def refresh_associations(names: list[str], path: Path, delay: float = 0.5,
+                         known_urls: Optional[dict[str, str]] = None,
+                         stale_before: Optional[str] = None,
+                         retry_misses: bool = False,
+                         on_progress=None, workers: int = 1) -> dict[str, dict]:
+    """Top up the gym cache for these fighters and return the whole cache.
+
+    Fetches fighters not cached yet, plus those fetched before
+    ``stale_before`` (an ISO date) and, with ``retry_misses``, those whose
+    page was not found last time. ``workers`` fetch side by side, each
+    keeping ``delay`` between its own requests. Saves every 25 fighters.
+    """
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    cache = load_cache(path)
+    todo = []
+    for name in sorted({n for n in names if n and n.strip()}):
+        record = cache.get(normalize_name(name))
+        if (record is None
+                or (stale_before and str(record.get("fetched", ""))[:10] < stale_before)
+                or (retry_misses and not record.get("sherdog_url"))):
+            todo.append(name)
+    lock = threading.Lock()
+    done = [0]
+
+    def run(chunk: list[str]) -> None:
+        for record in fetch_associations(chunk, delay, known_urls):
+            with lock:
+                cache[record["key"]] = record
+                done[0] += 1
+                if on_progress:
+                    on_progress(record)
+                if done[0] % 25 == 0:
+                    save_cache(path, cache)
+
+    workers = max(1, min(workers, len(todo) or 1))
+    with ThreadPoolExecutor(workers) as pool:
+        list(pool.map(run, [todo[i::workers] for i in range(workers)]))
+    if todo:
+        save_cache(path, cache)
+    return cache
 
 
 def _parse_fight_history(fighter_url: str, session: requests.Session) -> list[dict]:

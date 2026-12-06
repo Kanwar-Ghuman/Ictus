@@ -422,6 +422,15 @@ def test_a_falling_price_is_not_bought_mid_fight(tmp_path):
     assert not engine.ledger.orders(engine.session_id)
 
 
+def test_no_in_fight_buy_over_the_price_ceiling():
+    from octagon.trading.guards import expensive_reason
+
+    policy = RiskPolicy()
+    assert "Too expensive" in expensive_reason(D("0.85"), policy)
+    assert expensive_reason(D("0.75"), policy) is None
+    assert expensive_reason(D("0.60"), policy) is None
+
+
 def test_live_buys_are_spaced_and_bounded_per_round(tmp_path):
     engine, exchange = in_fight_engine(tmp_path, live_price_model(), NO_WATCH)
     one_contract(exchange)

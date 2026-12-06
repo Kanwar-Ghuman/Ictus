@@ -12,7 +12,7 @@ from pathlib import Path
 import yaml
 
 from octagon.betting.odds import implied_probability, remove_vig
-from octagon.features.build import (Bout, build_feature_rows, elo_kwargs, load_bouts,
+from octagon.features.build import (Bout, build_feature_rows, elo_kwargs, load_bouts, load_camps_for,
                                     load_tott)
 from octagon.features.research import research_brief
 from octagon.models.market import (
@@ -225,6 +225,7 @@ def card_predictions(conn, card_path: Path, artifact: dict, cfg: dict) -> CardPr
 
     df = pd.DataFrame(build_feature_rows(
         bouts, load_tott(conn), regional_by_name=regional_by_name,
+        camps_by_name=load_camps_for(conn),
         seed=cfg["seed"], **elo_kwargs(cfg)))
     history = df[df["label"].notna()]
     upcoming = df[df["label"].isna()]

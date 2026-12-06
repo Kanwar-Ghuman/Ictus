@@ -12,6 +12,8 @@ data:
   media_path: data/fighter_media.json
   media_image_dir: data/fighter_images
   sherdog_cache: data/sherdog_records.json
+  # Each fighter's current gym, from Sherdog (fetch-camps).
+  camps_cache: data/sherdog_camps.json
 
 scraping:
   base_url: "http://ufcstats.com"
@@ -37,6 +39,10 @@ splits:
 model:
   n_seeds: 5
   include_raw: true   # f1_/f2_ levels beside diffs (matchup interactions)
+  # Gym features (features/camps.py). On 2022-23 validation fights: blend log loss
+  # 0.6480 -> 0.6452, accuracy 61.2% -> 61.1%; 95% interval of the gain includes zero.
+  # Turning it off or on needs build-features and train --reuse-params.
+  camp_features: true
   # Log-odds mix of market stack vs skill on priced fights. 0 = market only.
   # 0.55 gives veterans (8+ UFC bouts each) a majority-skill vote. Debuts stay 0.
   research_weight: 0.55

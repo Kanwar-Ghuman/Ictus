@@ -1,0 +1,109 @@
+date: '2026-11-21'
+event: 'UFC Fight Night: Procházka vs. Stirling'
+fights:
+- fighter1: Jiří Procházka
+  fighter2: Navajo Stirling
+  weight_class: Light Heavyweight
+  title_fight: false
+  rounds: 5
+  section: Main card
+  odds:
+  - 2.5
+  - 1.56
+- fighter1: Aljamain Sterling
+  fighter2: Kevin Vallejos
+  weight_class: Featherweight
+  title_fight: false
+  rounds: 3
+  section: Main card
+  odds:
+  - 2.07
+  - 1.77
+- fighter1: Dan Hooker
+  fighter2: Brian Ortega
+  weight_class: Lightweight
+  title_fight: false
+  rounds: 3
+  section: Main card
+  odds:
+  - 1.53
+  - 2.58
+- fighter1: Kyoji Horiguchi
+  fighter2: Asu Almabayev
+  weight_class: Flyweight
+  title_fight: false
+  rounds: 3
+  section: Main card
+  odds: null
+- fighter1: Jared Cannonier
+  fighter2: Ikram Aliskerov
+  weight_class: Middleweight
+  title_fight: false
+  rounds: 3
+  section: Main card
+  odds:
+  - 3.5
+  - 1.33
+- fighter1: Aleksandre Topuria
+  fighter2: Santiago Luna
+  weight_class: Bantamweight
+  title_fight: false
+  rounds: 3
+  section: Preliminary card
+  odds:
+  - 1.36
+  - 3.25
+- fighter1: Shamil Gaziev
+  fighter2: Tallison Teixeira
+  weight_class: Heavyweight
+  title_fight: false
+  rounds: 3
+  section: Preliminary card
+  odds:
+  - 1.51
+  - 2.63
+- fighter1: Amir Albazi
+  fighter2: Alessandro Costa
+  weight_class: Flyweight
+  title_fight: false
+  rounds: 3
+  section: Preliminary card
+  odds:
+  - 1.92
+  - 1.91
+- fighter1: Jake Matthews
+  fighter2: Tahir Abdullayev
+  weight_class: Catchweight (172 lb)
+  title_fight: false
+  rounds: 3
+  section: Preliminary card
+  odds:
+  - 1.4
+  - 3.01
+- fighter1: Nikolas Motta
+  fighter2: Dom Mar Fan
+  weight_class: Lightweight
+  title_fight: false
+  rounds: 3
+  section: Preliminary card
+  odds:
+  - 2.47
+  - 1.56
+- fighter1: Diyar Nurgozhay
+  fighter2: Alik Lorenz
+  weight_class: Light Heavyweight
+  title_fight: false
+  rounds: 3
+  section: Preliminary card
+  odds:
+  - 1.39
+  - 3.08
+- fighter1: Shoaib Yousaf
+  fighter2: John Mitchell
+  weight_class: Lightweight
+  title_fight: false
+  rounds: 3
+  section: Preliminary card
+  odds:
+  - 2.18
+  - 1.71

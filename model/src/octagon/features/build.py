@@ -346,6 +346,7 @@ def build_feature_rows(
     bouts: list[Bout],
     tott_by_name: dict[str, dict],
     regional_by_name: dict[str, list[dict]] | None = None,
+    camps_by_name: dict[str, str] | None = None,
     elo_k: float = 32.0,
     seed: int = 42,
     elo_experience_boost: float = 0.0,
@@ -361,6 +362,8 @@ def build_feature_rows(
     swapped, and leave histories and Elo untouched — nothing has happened.
     """
     from octagon.db.parsing import normalize_name
+    from octagon.features.camps import CampBook
+    from octagon.features.elo import expected_score
     from octagon.features.research import pairing_research
     from octagon.features.style import style_scores as _style_scores
 
@@ -372,6 +375,7 @@ def build_feature_rows(
     histories: dict[str, FighterHistory] = {}
     rows: list[dict] = []
     regional_by_name = regional_by_name or {}
+    camps = CampBook(camps_by_name)
 
     for bout in bouts:
         on_date = date_type.fromisoformat(bout.date)
@@ -384,6 +388,8 @@ def build_feature_rows(
                 regional_fights=regional)
             snaps[corner]["strike_elo"] = strike_elo.get(name)
             snaps[corner]["grapple_elo"] = grapple_elo.get(name)
+            if camps_by_name is not None:
+                snaps[corner] |= camps.snapshot(normalize_name(name), on_date)
 
         if bout.winner in ("fighter1", "fighter2", "upcoming"):
             row = {
@@ -439,6 +445,10 @@ def build_feature_rows(
                 opponent=opp_name, opp_style=_style_scores(opp_snap),
                 own_elo_pre=elo.get(name)))
         if bout.winner != "nc":  # nothing was decided in a no-contest
+            score1 = _ELO_SCORES[bout.winner]
+            expected1 = expected_score(elo.get(bout.fighter1), elo.get(bout.fighter2))
+            camps.record(normalize_name(bout.fighter1), on_date, score1, expected1)
+            camps.record(normalize_name(bout.fighter2), on_date, 1.0 - score1, 1.0 - expected1)
             # Histories were just appended, so "prior fights" is length - 1.
             k1 = experience_multiplier(len(histories[bout.fighter1].fights) - 1,
                                        elo_experience_boost)
@@ -596,12 +606,30 @@ def build_features(conn: sqlite3.Connection, elo_k: float, seed: int,
         load_bouts(conn),
         load_tott(conn),
         regional_by_name=load_regional(conn),
+        camps_by_name=load_camps_for(conn),
         elo_k=elo_k,
         seed=seed,
         elo_experience_boost=elo_experience_boost,
         elo_finish_multiplier=elo_finish_multiplier,
     )
     return pd.DataFrame(rows)
+
+
+def load_camps_for(conn: sqlite3.Connection) -> dict[str, str] | None:
+    """Every fighter's gym from the fetch-camps cache, namesakes removed.
+
+    None when model.camp_features is off: the feature table then has no gym
+    columns at all, exactly as before they existed.
+    """
+    from octagon.config import load_config, resolve_path
+    from octagon.db.regional import _ufc_dates
+    from octagon.features.camps import load_camps
+
+    cfg = load_config()
+    if not (cfg.get("model") or {}).get("camp_features", False):
+        return None
+    path = (cfg.get("data") or {}).get("camps_cache")
+    return load_camps(resolve_path(path), _ufc_dates(conn)) if path else {}
 
 
 def elo_kwargs(cfg: dict) -> dict:
