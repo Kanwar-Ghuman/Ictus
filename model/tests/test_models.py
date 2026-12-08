@@ -109,3 +109,17 @@ def test_market_baseline_removes_vig():
     df = pd.DataFrame(build_feature_rows([bout], {}))
     p1 = baselines.market(df)[0]
     assert p1 == pytest.approx(0.5)
+
+
+def test_walk_forward_calibration_cannot_use_current_window_labels():
+    from octagon.models import calibration
+    dates = pd.Series(["2017"] * 4 + ["2018"] * 2 + ["2019"] * 2)
+    raw = pd.Series([.2, .3, .7, .8, .4, .6, .4, .6])
+    labels = pd.Series([0, 0, 1, 1, 0, 1, 0, 1])
+    windows = [(year, year) for year in ("2017", "2018", "2019")]
+    initial = calibration.walk_forward(dates, labels, raw, windows)
+    assert initial.iloc[:4].isna().all()
+    labels.iloc[4:] = 1 - labels.iloc[4:]
+    changed = calibration.walk_forward(dates, labels, raw, windows)
+    pd.testing.assert_series_equal(initial.iloc[:6], changed.iloc[:6])
+    assert not initial.iloc[6:].equals(changed.iloc[6:])

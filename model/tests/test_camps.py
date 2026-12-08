@@ -74,4 +74,7 @@ def test_a_namesakes_page_is_not_used(tmp_path):
                  "ufc_fights": [{"date": "2011-03-03", "org": "UFC 2"}]},
     }), encoding="utf-8")
     camps = load_camps(cache, {"Alice": {date(2020, 1, 1)}, "Erin": {date(2020, 2, 1)}})
-    assert camps == {"alice": "gym"}
+    assert set(camps) == {"alice"}
+    book = CampBook(camps)
+    assert book.snapshot("alice", date(2026, 1, 1))["camp_fights"] is None
+    assert book.snapshot("alice", date(2026, 1, 2))["camp_fights"] == 0

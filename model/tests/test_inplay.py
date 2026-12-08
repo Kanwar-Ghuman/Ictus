@@ -461,3 +461,43 @@ def test_the_three_round_slope_sharpens_the_number_and_keeps_corner_symmetry(tmp
     assert InplayModel.load(tmp_path / "sharp.json").slopes == {3: 1.3}
     raw.save(tmp_path / "raw.json")
     assert InplayModel.load(tmp_path / "raw.json").slopes == {}
+
+
+@pytest.mark.parametrize("mode", ["demo", "live"])
+def test_midround_orders_blocked_before_pricing(tmp_path, mode):
+    engine, _ = in_fight_engine(tmp_path, live_price_model(), NO_WATCH)
+    engine.mode = mode
+    engine.update_feed(live_feed())
+    mapping = engine.config["mappings"][0]
+    with pytest.raises(ValueError, match="Mid-round"):
+        engine._inplay_inputs(mapping, time.time())
+    assert engine.ledger.orders(engine.session_id) == []
+
+
+def test_started_bout_stays_started_after_restart_and_regressing_packet(tmp_path):
+    engine, exchange = in_fight_engine(tmp_path)
+    mapping = engine.config["mappings"][0]
+    engine.update_feed(live_feed())
+    restarted = TradingEngine(engine.ledger, exchange, inplay=toy_model())
+    packet = feed()
+    packet["data"][0]["fighter_a"]["odds"] = "-400"
+    packet["data"][0]["fighter_b"]["odds"] = "+300"
+    restarted.update_feed(packet)
+    restarted._remember_prefight(mapping, "scheduled")
+    assert not restarted.picks
+    assert "Previously observed" in restarted._feed_reason(mapping, time.time())
+    assert restarted._prior(mapping) == (D("0.5"), "skill model")
+    restarted.update_feed(break_feed())
+    settle_break(restarted)
+    assert restarted._inplay_inputs(mapping, time.time())[-1] == "break"
+
+
+def test_live_replay_scores_one_observation_per_round_and_phase():
+    from octagon.inplay.replay import break_and_live_samples
+
+    mapping = {"bout_id": "1", "f1": "Alpha Fighter", "f2": "Bravo Fighter",
+               "scheduled_rounds": 3, "probability_f1": 0.6}
+    packets = [live_feed(), live_feed(clock="0:45"), break_feed(), live_feed(round_k=2)]
+    samples = break_and_live_samples(packets, {"1": mapping}, toy_model())
+    assert set(samples) == {("1", "live", 1), ("1", "break", 1), ("1", "live", 2)}
+    assert all(prior == 0.6 for prior, _ in samples.values())

@@ -28,7 +28,7 @@ def test_skill_mode_ignores_odds_rankings_and_sentiment(tmp_path, monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("Skill-only mode must not call a market or context adjuster")
 
-    monkeypatch.setattr(predict, "apply_market_layer", forbidden)
+    monkeypatch.setattr("octagon.models.market.apply_market_layer", forbidden)
     monkeypatch.setattr(predict, "apply_ranking_nudge", forbidden)
     monkeypatch.setattr(context, "soft_adjust_p_f1", forbidden)
     monkeypatch.setattr(context, "load_context", lambda path: {"fighters": {"sentiment": 1}})

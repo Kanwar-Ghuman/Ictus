@@ -178,6 +178,7 @@ class TradingEngine:
         self.config: dict | None = None
         # ESPN results for this session's bouts, kept in the ledger for the tally.
         self.results: dict[str, dict] = {}
+        self.started_bouts: set[str] = set()
         # Settled profit once it passes policy.protect_profit_at, else None.
         self.protected: Decimal | None = None
         old = self.ledger.latest(mode)
@@ -185,6 +186,7 @@ class TradingEngine:
             self.session_id = old["id"]
             self.config = json.loads(old["config"])
             self.results = self.ledger.results(self.session_id)
+            self.started_bouts = self.ledger.started_bouts(self.session_id)
             self.message = "Recovered journal. Paused after restart; reconcile before starting."
 
     def configure(self, request: dict, card: dict, *, skip_invalid: bool = False) -> dict:
@@ -234,6 +236,7 @@ class TradingEngine:
             self.picks = {}
             self._contexts = {}
             self.results = self.ledger.results(self.session_id)
+            self.started_bouts = self.ledger.started_bouts(self.session_id)
             self.message = "Configured and paused. Budget is a spending ceiling, not a target."
             self.record("configuration", config)
             return self.status()
@@ -335,6 +338,10 @@ class TradingEngine:
                         if not isinstance(bout, dict) or bout.get("status") == "scheduled":
                             continue
                         if self.inplay is not None and bout.get("status") == "in_progress":
+                            bid = str(bout.get("bout_id"))
+                            if bid not in self.started_bouts:
+                                self.ledger.record_start(self.session_id, bid)
+                                self.started_bouts.add(bid)
                             round_k = bout.get("round")
                             if bout.get("status_detail") == BREAK_STATUS and isinstance(round_k, int):
                                 self.break_seen.setdefault((str(bout.get("bout_id")), round_k),
@@ -536,6 +543,8 @@ class TradingEngine:
         bout = bouts[0]
         if orient(mapping["f1"], mapping["f2"], *corner_names(bout)) is None:
             return None, "ESPN fighter identities do not match the model card"
+        if bout.get("status") == "scheduled" and mapping["bout_id"] in self.started_bouts:
+            return None, "Previously observed this bout in progress"
         return bout, None
 
     def _bout_status(self, bout_id: str) -> str | None:
@@ -551,6 +560,8 @@ class TradingEngine:
             raise ValueError(reason)
         elapsed, stats_1, stats_2, phase = fight_progress(
             bout, mapping["f1"], mapping["f2"], orient)
+        if phase == "live" and self.mode != "paper":
+            raise ValueError("Mid-round probabilities are paper-only; waiting for the round break")
         self.live_stats = (stats_1, stats_2)
         scheduled = mapping.get("scheduled_rounds")
         if scheduled not in (3, 5):
@@ -606,7 +617,11 @@ class TradingEngine:
 
     def _prior(self, mapping: dict) -> tuple[Decimal, str]:
         """Where the in-play model starts: the last pre-fight pick."""
-        pick = self.picks.get(mapping["ticker"]) or self._pick(mapping)
+        pick = self.picks.get(mapping["ticker"])
+        if pick is None:
+            # On restart the current ESPN quote may already reflect this round.
+            card_line = decimal(mapping["p_market"]) if mapping.get("p_market") else None
+            pick = order_probability(self._skill(mapping), None, card_line)
         return pick if pick is not None else (self._skill(mapping), "skill model")
 
     def _remember_prefight(self, mapping: dict, status: str | None):
@@ -617,9 +632,14 @@ class TradingEngine:
         """
         if status != "scheduled":
             return
-        pick = self._pick(mapping)
-        if pick is not None:
-            self.picks[mapping["ticker"]] = pick
+        # Keep status and line from the same feed packet across a bell update.
+        with self.feed_lock:
+            bout, reason = self._feed_bout(mapping, time.time())
+            if reason or bout.get("status") != "scheduled" or (bout.get("round") or 0) > 0:
+                return
+            pick = self._pick(mapping)
+            if pick is not None:
+                self.picks[mapping["ticker"]] = pick
         ticker, now = mapping["ticker"], time.monotonic()
         last = self.prefight_checked.get(ticker)
         if last is not None and now - last < self.policy.prefight_capture_seconds:

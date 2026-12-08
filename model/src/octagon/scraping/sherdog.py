@@ -4,7 +4,7 @@ import json
 import re
 import time
 import unicodedata
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -101,7 +101,7 @@ def _hit_names(hit: dict) -> list[str]:
     return [n for n in names if n]
 
 
-def _search_sherdog(fighter_name: str, session: requests.Session) -> Optional[str]:
+def _search_sherdog(fighter_name: str, session: requests.Session, *, raise_errors=False) -> Optional[str]:
     """Search Sherdog's fightfinder JSON API and return the fighter page URL.
 
     The site's own search box calls this endpoint for autocomplete — it
@@ -117,6 +117,8 @@ def _search_sherdog(fighter_name: str, session: requests.Session) -> Optional[st
         resp.raise_for_status()
         data = resp.json()
     except (requests.RequestException, ValueError):
+        if raise_errors:
+            raise
         return None
 
     for hit in data.get("collection", []):
@@ -254,7 +256,7 @@ def refresh_associations(names: list[str], path: Path, delay: float = 0.5,
     return cache
 
 
-def _parse_fight_history(fighter_url: str, session: requests.Session) -> list[dict]:
+def _parse_fight_history(fighter_url: str, session: requests.Session) -> list[dict] | None:
     """Parse the fight history table from a Sherdog fighter page.
 
     Table structure (class="new_table fighter"): Result | Fighter | Event |
@@ -266,10 +268,10 @@ def _parse_fight_history(fighter_url: str, session: requests.Session) -> list[di
         resp = session.get(fighter_url, timeout=30)
         resp.raise_for_status()
     except requests.RequestException:
-        return []
+        return None
 
     soup = BeautifulSoup(resp.text, "lxml")
-    return _parse_fight_table(soup)
+    return _parse_fight_table(soup) if soup.find("table", class_="fighter") else None
 
 
 def _parse_fight_table(soup: "BeautifulSoup") -> list[dict]:
@@ -388,9 +390,15 @@ def fetch(names: list[str], delay: float = 0.5,
         record = _blank(name)
 
         alias = SHERDOG_ALIASES.get(normalize_name(name), name)
-        fighter_url = (known_urls.get(normalize_name(name))
-                       or known_urls.get(normalize_name(alias))
-                       or _search_sherdog(name, session))
+        try:
+            fighter_url = (known_urls.get(normalize_name(name))
+                           or known_urls.get(normalize_name(alias))
+                           or _search_sherdog(name, session, raise_errors=True))
+        except (requests.RequestException, ValueError):
+            record["status"] = "retry"
+            records[name] = record
+            continue
+        record["status"] = "not_found"
         if fighter_url:
             record["sherdog_url"] = fighter_url
             # URL shape is /fighter/First-Last-<id>; id is the trailing digits.
@@ -400,7 +408,8 @@ def fetch(names: list[str], delay: float = 0.5,
 
             time.sleep(delay)
             fights = _parse_fight_history(fighter_url, session)
-            record["regional_fights"] = fights
+            record["status"] = "ok" if fights is not None else "retry"
+            record["regional_fights"] = fights or []
 
         records[name] = record
 
@@ -420,9 +429,21 @@ def load_cache(path: Path) -> dict[str, dict]:
     if not path.exists():
         return {}
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        cached = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, IOError):
         return {}
+    # Old cache files may contain both verified spellings of one athlete.
+    # Prefer a successful record over a miss, then the more recent scrape.
+    def priority(record):
+        return (bool(record.get("regional_fights") or record.get("association")),
+                str(record.get("fetched") or ""))
+
+    merged = {}
+    for key, record in cached.items():
+        key = normalize_name(key)
+        if key not in merged or priority(record) > priority(merged[key]):
+            merged[key] = record
+    return merged
 
 
 def save_cache(path: Path, cache: dict[str, dict]) -> None:
@@ -452,11 +473,24 @@ def refresh(
     cache = load_cache(path)
     known_urls = known_urls or {}
     wanted = {normalize_name(n): n for n in names if n and n.strip()}
-    missing = [name for key, name in wanted.items()
-               if force or key not in cache or _disagrees(cache[key], known_urls, name)]
+    stale = (datetime.now() - timedelta(days=7)).date().isoformat()
 
+    def needs_refresh(key, name):
+        old = cache.get(key)
+        if not old or force or _disagrees(old, known_urls, name):
+            return True
+        if old.get("status") == "retry":
+            return True
+        return not old.get("regional_fights") and str(old.get("fetched") or "")[:10] <= stale
+
+    missing = [name for key, name in wanted.items() if needs_refresh(key, name)]
     for name, record in fetch(missing, delay, known_urls).items():
-        cache[normalize_name(name)] = record
+        key = normalize_name(name)
+        old = cache.get(key, {})
+        if (record.get("status") in {"retry", "not_found"} and old.get("regional_fights")
+                and not _disagrees(old, known_urls, name)):
+            record = {**old, "status": "retry"}
+        cache[key] = record
         save_cache(path, cache)  # Checkpoint after each fighter
         if on_progress:
             on_progress(record)

@@ -16,8 +16,7 @@ from octagon.features.build import (Bout, build_feature_rows, elo_kwargs, load_b
                                     load_tott)
 from octagon.features.research import research_brief
 from octagon.models.market import (
-    apply_market_layer, apply_ranking_nudge, debut_follows_market,
-    resolve_research_weight,
+    POLICY_VERSION, apply_ranking_nudge, card_policy,
 )
 
 
@@ -152,6 +151,7 @@ class CardPrediction:
     context: object | None = None  # day-before scrape payload, if present
     prediction_mode: str = "market_aware"
     call_all: bool = False
+    abstain_band: tuple[float, float] = (0.42, 0.58)
     component_prob: object | None = None  # DataFrame: independent LR and GBM votes
     recent_fights: dict = field(default_factory=dict)
 
@@ -198,8 +198,9 @@ def card_predictions(conn, card_path: Path, artifact: dict, cfg: dict) -> CardPr
                 renames.append(f"{name} -> {match}")
                 setattr(f, attr, match)
 
+    announced = []
     for i, f in enumerate(card):
-        bouts.append(Bout(
+        announced.append(Bout(
             fight_id=-(i + 1), date=date, fighter1=f.fighter1, fighter2=f.fighter2,
             winner="upcoming", method=None, end_round=None, duration_s=None,
             weight_class=f.weight_class, title_fight=int(f.title_fight),
@@ -223,37 +224,57 @@ def card_predictions(conn, card_path: Path, artifact: dict, cfg: dict) -> CardPr
                     seen.add(key)
             records.sort(key=lambda f: f["date"])
 
-    df = pd.DataFrame(build_feature_rows(
-        bouts, load_tott(conn), regional_by_name=regional_by_name,
-        camps_by_name=load_camps_for(conn),
-        seed=cfg["seed"], **elo_kwargs(cfg)))
-    history = df[df["label"].notna()]
-    upcoming = df[df["label"].isna()]
-
-    raw_flag = artifact.get("include_raw", False)
+    from octagon.card_cache import cache_key, load_or_fit
+    from octagon.config import resolve_path
+    from octagon.features.build import ReplayState
     from octagon.lineage import verify_artifact_snapshot
+    from octagon.models import debut
 
-    verify_artifact_snapshot(history, artifact)
+    profiles, camps = load_tott(conn), load_camps_for(conn)
+    replay_args = dict(regional_by_name=regional_by_name, camps_by_name=camps,
+                       seed=cfg["seed"], **elo_kwargs(cfg))
+    raw_flag = artifact.get("include_raw", False)
     n_seeds = artifact.get("n_seeds", 1)
-    gbm_model = gbm.fit(history, artifact["params"], seed=artifact["seed"],
-                        include_raw=raw_flag, n_seeds=n_seeds)
+    fit_args = dict(seed=artifact["seed"], include_raw=raw_flag, n_seeds=n_seeds)
+
+    def fit_history():
+        state = ReplayState.empty(replay_args["elo_k"], camps)
+        historical = pd.DataFrame(build_feature_rows(bouts, profiles, state=state, **replay_args))
+        historical = historical[historical["label"].notna()].reset_index(drop=True)
+        verify_artifact_snapshot(historical, artifact)
+        winner = gbm.fit(historical, artifact["params"], **fit_args)
+        linear = logistic.fit(historical, C=artifact.get("lr_C", 1.0),
+                              half_life_years=artifact.get("lr_half_life"), as_of=date)
+        how = method.fit(historical, seed=artifact["seed"], include_raw=raw_flag)
+        timing = finish_round.fit(historical, seed=artifact["seed"])
+        specialist = None
+        if artifact.get("debut_stack") is not None and artifact.get("debut_params"):
+            specialist = debut.fit(historical, artifact["debut_params"], **fit_args)
+        return historical, state, winner, linear, how, timing, specialist
+
+    if conn is not None and cfg.get("data"):
+        fit_settings = {k: artifact.get(k) for k in (
+            "seed", "params", "lr_C", "lr_half_life", "include_raw", "n_seeds",
+            "debut_stack", "debut_params", "through", "feature_fingerprint",
+            "feature_fingerprint_version")}
+        key = cache_key((date, bouts, profiles, replay_args, fit_settings))
+        fitted = load_or_fit(resolve_path("artifacts/precard.cache"), key, fit_history)
+    else:
+        fitted = fit_history()
+    history, state, gbm_model, lr_model, method_model, round_model, current_debut_model = fitted
+    upcoming = pd.DataFrame(build_feature_rows(announced, profiles, state=state, **replay_args))
+    upcoming = upcoming[upcoming["label"].isna()].reset_index(drop=True)
     shap_model = gbm_model.members[0] if hasattr(gbm_model, "members") else gbm_model
-    lr_model = logistic.fit(history, C=artifact.get("lr_C", 1.0),
-                            half_life_years=artifact.get("lr_half_life"), as_of=date)
     p_gbm = calibration.apply(artifact["iso"],
                               gbm.predict_sym(gbm_model, upcoming, include_raw=raw_flag))
     p_lr = logistic.predict(lr_model, upcoming)
     p_skill = ensemble.blend(p_lr, p_gbm, artifact["weight_lr"])
 
     if artifact.get("debut_stack") is not None and artifact.get("debut_params"):
-        from octagon.models import debut
         from octagon.models import debut_stack as debut_stack_model
 
         low_hist = debut.low_history_mask(upcoming).to_numpy()
         if low_hist.any():
-            current_debut_model = debut.fit(
-                history, artifact["debut_params"], seed=artifact["seed"],
-                include_raw=raw_flag, n_seeds=n_seeds)
             p_debut = debut.predict_sym(current_debut_model, upcoming,
                                         include_raw=raw_flag)
             d_a, d_b = artifact["debut_stack"]
@@ -277,29 +298,15 @@ def card_predictions(conn, card_path: Path, artifact: dict, cfg: dict) -> CardPr
         if row["f1_odds"] is not None and not pd.isna(row["f1_odds"]):
             fair[i], _ = remove_vig(implied_probability(row["f1_odds"]),
                                     implied_probability(row["f2_odds"]))
-    if mode == "skill_only":
-        p = p_skill.copy()
-        n1 = upcoming["f1_n_fights"].to_numpy()
-        n2 = upcoming["f2_n_fights"].to_numpy()
-        for i in range(len(p)):
-            if not debut_follows_market(p_skill[i], fair[i], n1[i], n2[i]):
-                continue
-            p[i] = fair[i]
-            context_notes.setdefault(i, []).append(
-                f"debut: skill {float(p_skill[i]):.0%} and the market "
-                f"{float(fair[i]):.0%} pick different fighters — using the market")
-    else:
-        p, trapped = apply_market_layer(
-            p_skill, fair,
-            upcoming["f1_n_fights"].to_numpy(), upcoming["f2_n_fights"].to_numpy(),
-            stack=artifact.get("market_stack"),
-            research_weight=resolve_research_weight(artifact, cfg),
-            career1=upcoming["f1_career_n_fights"].to_numpy(),
-            career2=upcoming["f2_career_n_fights"].to_numpy())
-        for i in np.flatnonzero(trapped):
-            context_notes.setdefault(int(i), []).append(
-                f"market-trap guard: skill={float(p_skill[i]):.2f} but market="
-                f"{float(fair[i]):.2f} on a debut bout — abstaining")
+    p, flagged = card_policy(mode, p_skill, fair, upcoming, artifact, cfg)
+    for i in np.flatnonzero(flagged):
+        if mode == "skill_only":
+            note = (f"debut: skill {p_skill[i]:.0%} and the market "
+                    f"{fair[i]:.0%} pick different fighters — using the market")
+        else:
+            note = (f"market-trap guard: skill={p_skill[i]:.2f} but market="
+                    f"{fair[i]:.2f} on a debut bout — abstaining")
+        context_notes.setdefault(int(i), []).append(note)
 
     context_payload = None
     try:
@@ -320,15 +327,12 @@ def card_predictions(conn, card_path: Path, artifact: dict, cfg: dict) -> CardPr
     except Exception:  # noqa: BLE001 — context is optional at predict time
         context_payload = None
 
-    method_model = method.fit(history, seed=artifact["seed"],
-                              include_raw=raw_flag)
     methods = method.condition_on_win_prob(
         method.blend(
             method.base_rate_methods(history, upcoming),
             method.predict_sym(method_model, upcoming, include_raw=raw_flag),
             artifact.get("weight_method_base", 0.0)),
         p)
-    round_model = finish_round.fit(history, seed=artifact["seed"])
     rounds = finish_round.blend(
         finish_round.base_rate_rounds(history, upcoming),
         finish_round.predict_rounds(round_model, upcoming),
@@ -349,6 +353,8 @@ def card_predictions(conn, card_path: Path, artifact: dict, cfg: dict) -> CardPr
         renames=renames, shap_model=shap_model, include_raw=raw_flag,
         context_notes=context_notes, context=context_payload,
         prediction_mode=mode, call_all=bool(policy.get("call_all", False)),
+        abstain_band=((cfg.get("abstain") or {}).get("low", 0.42),
+                      (cfg.get("abstain") or {}).get("high", 0.58)),
         component_prob=pd.DataFrame({"p_lr": p_lr, "p_gbm": p_gbm}, index=upcoming.index),
         recent_fights={name: fights[-3:] for name, fights in recent_fights.items()})
 
@@ -392,7 +398,16 @@ def predictions_frame(pred: CardPrediction):
     frame["p_skill"] = pred.skill_prob
     frame["p_market"] = pred.market_prob
     frame["prediction_mode"] = pred.prediction_mode
+    from octagon.models.finish_round import select_outcome
+
     frame["call_all"] = pred.call_all
+    frame["policy_version"] = POLICY_VERSION
+    frame["pick_winner"] = frame["f1_name"].where(frame.p_f1_wins >= 0.5, frame["f2_name"])
+    frame["pick_called"] = pred.call_all | ~frame.p_f1_wins.between(*pred.abstain_band)
+    outcomes = [select_outcome(row, "f1" if prob >= 0.5 else "f2")
+                for (_, row), prob in zip(pred.joint.iterrows(), pred.win_prob)]
+    frame["pick_method"] = [outcome["method"] for outcome in outcomes]
+    frame["pick_round"] = [outcome["round"] for outcome in outcomes]
     if pred.component_prob is not None:
         for name in ("p_lr", "p_gbm"):
             frame[name] = pred.component_prob[name].to_numpy()

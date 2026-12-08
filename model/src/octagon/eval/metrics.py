@@ -59,11 +59,11 @@ def ece(y: np.ndarray, p: np.ndarray, n_bins: int = 10) -> float:
     return float(total)
 
 
-def summarize(y: np.ndarray, p: np.ndarray) -> dict[str, float]:
+def summarize(y: np.ndarray, p: np.ndarray, *, published: bool = False) -> dict[str, float]:
     """Accuracy, log loss, Brier, AUC, ECE for one model."""
     return {
         "n": int(len(y)),
-        "accuracy": accuracy(y, p),
+        "accuracy": float(np.mean((p >= 0.5) == y)) if published else accuracy(y, p),
         "log_loss": log_loss(y, p),
         "brier": brier(y, p),
         "roc_auc": roc_auc(y, p),

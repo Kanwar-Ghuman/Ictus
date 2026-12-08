@@ -450,7 +450,8 @@ def run(mode: str, port: int, gateway_url: str, state_dir: Path, market_environm
             if mode == "live":
                 print(f"LIVE MODE: REAL-MONEY orders on production Kalshi, hard cap ${engine.max_budget} per event.")
             if inplay is not None:
-                print("IN-FIGHT: also trades during the fight. No trading edge has been demonstrated.")
+                phases = "mid-round and between rounds" if mode == "paper" else "between rounds"
+                print(f"IN-FIGHT: orders are enabled {phases}. No trading edge has been demonstrated.")
             print("Waiting for an amount on the dashboard. Never expose this port publicly.")
             uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", access_log=False)
         finally:

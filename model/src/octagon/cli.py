@@ -138,15 +138,16 @@ def cmd_train(args: argparse.Namespace, cfg: dict) -> None:
 
     oos = gbm.walk_forward_predict(df, windows, params, seed=seed,
                                    include_raw=include_raw, n_seeds=n_seeds)
-    mask = oos.notna()
+    available = oos.notna()
+    iso = calibration.fit_isotonic(df.loc[available, "label"], oos[available])
+    cross_cal = calibration.walk_forward(df["date"], df["label"], oos, windows)
+    mask = cross_cal.notna()
     y_oos = df.loc[mask, "label"].to_numpy(dtype=float)
     p_oos = oos[mask].to_numpy()
-    iso = calibration.fit_isotonic(y_oos, p_oos)
-    p_cal = calibration.apply(iso, p_oos)
-    print(f"  train-era OOS ({mask.sum()} fights): "
-          f"log loss {metrics.log_loss(y_oos, p_oos):.4f} -> "
-          f"{metrics.log_loss(y_oos, p_cal):.4f} calibrated, "
-          f"ECE {metrics.ece(y_oos, p_oos):.4f} -> {metrics.ece(y_oos, p_cal):.4f}")
+    p_cal = cross_cal[mask].to_numpy()
+    print(f"  chronological calibration ({mask.sum()} fights): "
+          f"raw loss {metrics.log_loss(y_oos, p_oos):.4f}, "
+          f"calibrated loss {metrics.log_loss(y_oos, p_cal):.4f}")
 
     lr_C, lr_half_life, lr_loss = logistic.tune(df, windows)
     print(f"  logistic: C={lr_C:g}, recency half-life="
@@ -261,7 +262,7 @@ def cmd_train(args: argparse.Namespace, cfg: dict) -> None:
         "weight_method_base": weight_method_base,
         "feature_list": feature_list,
         "feature_fingerprint": feature_fingerprint(df, through, include_raw),
-        "feature_fingerprint_version": 1,
+        "feature_fingerprint_version": 2,
         "splits": dict(cfg["splits"]),
         "through": through,
         "seed": seed,

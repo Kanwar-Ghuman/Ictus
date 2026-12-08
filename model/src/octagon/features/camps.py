@@ -1,10 +1,8 @@
 """Gym features: how a fighter's training partners have been doing.
 
-Sherdog lists one gym per fighter, the current one, not a history. So the
-membership side is today's: a fighter who later moved to a strong gym counts
-toward it for his older fights too. The results side is strictly point in
-time: a gym's record on a date uses only UFC fights before that date, and
-never the fighter's own fights, so his result can never leak into his row.
+Sherdog records a fighter's gym at scrape time. A dated observation can
+support features only after that date. A gym's record uses earlier bouts
+of known teammates and excludes the fighter's own fights.
 """
 
 from __future__ import annotations
@@ -13,6 +11,7 @@ import bisect
 import json
 import re
 import unicodedata
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
@@ -35,8 +34,14 @@ def camp_key(association: str | None) -> str | None:
     return None if not key or key in _NO_GYM else key
 
 
-def load_camps(path: Path, ufc_dates: dict[str, set[date]] | None = None) -> dict[str, str]:
-    """{normalize_name(fighter): gym key} from the fetch-camps cache.
+@dataclass(frozen=True)
+class ObservedCamp:
+    gym: str
+    observed: date
+
+
+def load_camps(path: Path, ufc_dates: dict[str, set[date]] | None = None) -> dict[str, ObservedCamp]:
+    """{normalize_name(fighter): dated membership} from the fetch-camps cache.
 
     A cached page that lists none of the fighter's known UFC fights belongs
     to a namesake and is dropped, the same check the regional records use.
@@ -54,15 +59,20 @@ def load_camps(path: Path, ufc_dates: dict[str, set[date]] | None = None) -> dic
         if camp is None:
             continue
         page = {"fetched": record.get("fetched"), "regional_fights": record.get("ufc_fights", [])}
+        try:
+            observed = date.fromisoformat(str(record.get("fetched") or "")[:10])
+        except ValueError:
+            continue
+        key = normalize_name(key)
         if _is_same_person(page, known.get(key, set())):
-            camps[key] = camp
+            camps[key] = ObservedCamp(camp, observed)
     return camps
 
 
 class CampBook:
     """Every gym's UFC results so far, in fight order, for point-in-time lookups."""
 
-    def __init__(self, camps: dict[str, str] | None):
+    def __init__(self, camps: dict[str, ObservedCamp | str] | None):
         self.camps = camps or {}
         # gym -> parallel lists of (day ordinal, fighter key, score, Elo-expected score)
         self._days: dict[str, list[int]] = {}
@@ -70,13 +80,19 @@ class CampBook:
         self._scores: dict[str, list[float]] = {}
         self._expected: dict[str, list[float]] = {}
 
+    def _camp_on(self, fighter_key: str, on_date: date) -> str | None:
+        membership = self.camps.get(fighter_key)
+        if isinstance(membership, ObservedCamp):
+            return membership.gym if membership.observed < on_date else None
+        return membership
+
     def snapshot(self, fighter_key: str, on_date: date) -> dict[str, float | None]:
         """The gym's record before on_date, leaving out this fighter's own fights.
 
         camp_edge is how much better the gym's fighters did than their Elo
         ratings said they would: a gym effect on top of each fighter's skill.
         """
-        camp = self.camps.get(fighter_key)
+        camp = self._camp_on(fighter_key, on_date)
         if camp is None:
             return {"camp_win_pct": None, "camp_edge": None,
                     "camp_fights": None, "camp_fighters": None}
@@ -99,7 +115,7 @@ class CampBook:
     def record(self, fighter_key: str, on_date: date, score: float, expected: float) -> None:
         """Add one finished UFC fight: score 1 win, 0 loss, 0.5 draw, and the
         score the fighter's Elo expected beforehand. Call in date order."""
-        camp = self.camps.get(fighter_key)
+        camp = self._camp_on(fighter_key, on_date)
         if camp is None:
             return
         self._days.setdefault(camp, []).append(on_date.toordinal())

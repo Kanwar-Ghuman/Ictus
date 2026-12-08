@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import date as date_type
 from datetime import datetime
 
+from octagon.features.camps import CampBook, ObservedCamp
 from octagon.features.elo import Elo, experience_multiplier
 
 
@@ -37,6 +38,7 @@ class Bout:
     stats2: dict | None
     odds1: float | None          # decimal closing odds (or None)
     odds2: float | None
+    uid: str | None = None
 
 
 @dataclass
@@ -342,15 +344,29 @@ def bout_features(f1: dict, f2: dict) -> dict[str, float | None]:
 _ELO_SCORES = {"fighter1": 1.0, "fighter2": 0.0, "draw": 0.5}
 
 
+@dataclass
+class ReplayState:
+    elo: Elo
+    strike_elo: Elo
+    grapple_elo: Elo
+    camps: CampBook
+    histories: dict[str, FighterHistory] = field(default_factory=dict)
+
+    @classmethod
+    def empty(cls, elo_k, camps):
+        return cls(Elo(k=elo_k), Elo(k=elo_k), Elo(k=elo_k), CampBook(camps))
+
+
 def build_feature_rows(
     bouts: list[Bout],
     tott_by_name: dict[str, dict],
     regional_by_name: dict[str, list[dict]] | None = None,
-    camps_by_name: dict[str, str] | None = None,
+    camps_by_name: dict[str, ObservedCamp | str] | None = None,
     elo_k: float = 32.0,
     seed: int = 42,
     elo_experience_boost: float = 0.0,
     elo_finish_multiplier: float = 1.0,
+    state: ReplayState | None = None,
 ) -> list[dict]:
     """Replay bouts chronologically; emit one modeling row per decisive fight.
 
@@ -362,20 +378,16 @@ def build_feature_rows(
     swapped, and leave histories and Elo untouched — nothing has happened.
     """
     from octagon.db.parsing import normalize_name
-    from octagon.features.camps import CampBook
     from octagon.features.elo import expected_score
     from octagon.features.research import pairing_research
     from octagon.features.style import style_scores as _style_scores
 
     rng = random.Random(seed)
-    elo = Elo(k=elo_k)
-    # Separate books on strike/grapple rate diffs, not W/L.
-    strike_elo = Elo(k=elo_k)
-    grapple_elo = Elo(k=elo_k)
-    histories: dict[str, FighterHistory] = {}
+    state = state or ReplayState.empty(elo_k, camps_by_name)
+    elo, strike_elo, grapple_elo = state.elo, state.strike_elo, state.grapple_elo
+    histories, camps = state.histories, state.camps
     rows: list[dict] = []
     regional_by_name = regional_by_name or {}
-    camps = CampBook(camps_by_name)
 
     for bout in bouts:
         on_date = date_type.fromisoformat(bout.date)
@@ -394,6 +406,7 @@ def build_feature_rows(
         if bout.winner in ("fighter1", "fighter2", "upcoming"):
             row = {
                 "fight_id": bout.fight_id,
+                "fight_uid": bout.uid,
                 "date": bout.date,
                 "weight_class": bout.weight_class,
                 "gender": "F" if (bout.weight_class or "").startswith("Women") else "M",
@@ -547,12 +560,15 @@ def load_bouts(conn: sqlite3.Connection) -> list[Bout]:
         for row in conn.execute("SELECT * FROM odds")
     }
 
+    from octagon.db.parsing import canonical_fighter_name
+
     bouts = []
     for row in conn.execute("SELECT * FROM fights ORDER BY date ASC, fight_id DESC"):
         fid = row["fight_id"]
         bouts.append(Bout(
-            fight_id=fid, date=row["date"],
-            fighter1=row["fighter1"], fighter2=row["fighter2"],
+            fight_id=fid, uid=row["uid"], date=row["date"],
+            fighter1=canonical_fighter_name(row["fighter1"]),
+            fighter2=canonical_fighter_name(row["fighter2"]),
             winner=row["winner"], method=row["method"],
             end_round=row["end_round"], duration_s=row["duration_s"],
             weight_class=row["weight_class"], title_fight=row["title_fight"],
@@ -565,7 +581,7 @@ def load_bouts(conn: sqlite3.Connection) -> list[Bout]:
 
 def load_tott(conn: sqlite3.Connection) -> dict[str, dict]:
     """Tale-of-the-tape by name. Shared names map to None rather than guessing."""
-    from octagon.db.parsing import normalize_name
+    from octagon.db.parsing import canonical_fighter_name, normalize_name
 
     by_name: dict[str, list[dict]] = {}
     for row in conn.execute("SELECT uid, name, height_cm, reach_cm, stance, dob FROM fighters"):
@@ -578,7 +594,8 @@ def load_tott(conn: sqlite3.Connection) -> dict[str, dict]:
         for row in rows:
             normalized.setdefault(normalize_name(row["name"]), []).append(row)
     for row in conn.execute("SELECT fighter1, fighter2 FROM fights"):
-        for name in row:
+        for display in row:
+            name = canonical_fighter_name(display)
             candidates = normalized.get(normalize_name(name), [])
             if name not in profiles and len(candidates) == 1:
                 profiles[name] = dict(candidates[0], name=name)
@@ -615,7 +632,7 @@ def build_features(conn: sqlite3.Connection, elo_k: float, seed: int,
     return pd.DataFrame(rows)
 
 
-def load_camps_for(conn: sqlite3.Connection) -> dict[str, str] | None:
+def load_camps_for(conn: sqlite3.Connection) -> dict[str, ObservedCamp] | None:
     """Every fighter's gym from the fetch-camps cache, namesakes removed.
 
     None when model.camp_features is off: the feature table then has no gym
