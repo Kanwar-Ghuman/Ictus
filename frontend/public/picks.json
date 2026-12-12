@@ -221,14 +221,14 @@
     {
       "f1": "Quentin Pasley",
       "f2": "Junior Tafa",
-      "p_f1": 0.7453109575518262,
+      "p_f1": 0.7531340405014465,
       "line": null,
       "pick": {
         "winner": "Quentin Pasley",
-        "confidence": 0.7453109575518262,
+        "confidence": 0.7531340405014465,
         "method": "KO/TKO",
         "round": 1,
-        "exact_probability": 0.2752393256198608
+        "exact_probability": 0.27812834805204745
       },
       "weight_class": "Catchweight (222 lb)",
       "result": null,
@@ -327,12 +327,12 @@
       "winner": null
     },
     {
-      "f1": "Roque Concei\u00e7\u00e3o Jr.",
+      "f1": "Roque Concei\u00e7\u00e3o",
       "f2": "Nilson Rojas",
       "p_f1": 0.6552941176470588,
       "line": null,
       "pick": {
-        "winner": "Roque Concei\u00e7\u00e3o Jr.",
+        "winner": "Roque Concei\u00e7\u00e3o",
         "confidence": 0.6552941176470588,
         "method": "KO/TKO",
         "round": 1,
