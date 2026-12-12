@@ -9,7 +9,7 @@ fights:
   section: Main card
   odds:
   - 1.65
-  - 2.3
+  - 2.325
 - fighter1: Alex Pereira
   fighter2: Sergei Pavlovich
   weight_class: Heavyweight
@@ -17,7 +17,7 @@ fights:
   rounds: 3
   section: Main card
   odds:
-  - 2.52
+  - 2.45
   - 1.56
 - fighter1: Brandon Moreno
   fighter2: Charles Johnson
@@ -26,8 +26,8 @@ fights:
   rounds: 3
   section: Main card
   odds:
-  - 1.41
-  - 3.0
+  - 1.405
+  - 3.05
 - fighter1: King Green
   fighter2: Jared Gordon
   weight_class: Catchweight (165 lb)
@@ -35,8 +35,8 @@ fights:
   rounds: 3
   section: Main card
   odds:
-  - 1.43
-  - 2.925
+  - 1.44
+  - 2.855
 - fighter1: Damian Pinas
   fighter2: Christopher Ewert
   weight_class: Light Heavyweight
@@ -44,8 +44,8 @@ fights:
   rounds: 3
   section: Main card
   odds:
-  - 1.08
-  - 8.5
+  - 1.1
+  - 7.5
 - fighter1: Kyler Phillips
   fighter2: Ethyn Ewing
   weight_class: Bantamweight
@@ -53,8 +53,8 @@ fights:
   rounds: 3
   section: Preliminary card
   odds:
-  - 3.315
-  - 1.345
+  - 3.225
+  - 1.36
 - fighter1: Chase Hooper
   fighter2: Chris Padilla
   weight_class: Lightweight
@@ -62,7 +62,7 @@ fights:
   rounds: 3
   section: Preliminary card
   odds:
-  - 2.51
+  - 2.485
   - 1.56
 - fighter1: Chris Gutiérrez
   fighter2: Cody Haddon
@@ -71,8 +71,8 @@ fights:
   rounds: 3
   section: Preliminary card
   odds:
-  - 3.8
-  - 1.285
+  - 4.05
+  - 1.255
 - fighter1: Quentin Pasley
   fighter2: Junior Tafa
   weight_class: Catchweight (222 lb)
@@ -80,8 +80,8 @@ fights:
   rounds: 3
   section: Preliminary card
   odds:
-  - 1.29
-  - 3.775
+  - 1.28
+  - 3.905
 - fighter1: Jacqueline Cavalcanti
   fighter2: Michelle Montague
   weight_class: Women's Bantamweight
@@ -89,7 +89,7 @@ fights:
   rounds: 3
   section: Early preliminary card
   odds:
-  - 2.36
+  - 2.38
   - 1.62
 - fighter1: Malcolm Wellmaker
   fighter2: John Yannis
@@ -99,7 +99,7 @@ fights:
   section: Early preliminary card
   odds:
   - 1.62
-  - 2.35
+  - 2.355
 - fighter1: Angela Hill
   fighter2: Shanelle Dyer
   weight_class: Women's Strawweight
@@ -107,9 +107,9 @@ fights:
   rounds: 3
   section: Early preliminary card
   odds:
-  - 3.325
-  - 1.345
-- fighter1: Roque Conceição Jr.
+  - 3.4
+  - 1.335
+- fighter1: Roque Conceição
   fighter2: Nilson Rojas
   weight_class: Flyweight
   title_fight: false

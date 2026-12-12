@@ -30,7 +30,7 @@ P(Charles Oliveira wins) = 0.580  ->  pick: Charles Oliveira (58%)
 | Last 5: control-time fraction | 0.56 | 0.09 |
 | Last 5: opponent pre-fight Elo | 1771.83 | 1780.09 |
 
-- skill-only research model P(Charles Oliveira) = 0.580; vig-free market = 0.582 (gap -0.002). Market shown for comparison only.
+- skill-only research model P(Charles Oliveira) = 0.580; vig-free market = 0.585 (gap -0.005). Market shown for comparison only.
 - method: Charles Oliveira by KO 15% / sub 23% / dec 20%; Diego Lopes by KO 24% / sub 6% / dec 12%
 - pick outcome: Charles Oliveira by submission, round 1 (method 23%; round given method 32%; exact outcome 7%)
 - how it ends: finish 68% (R1 24% / R2 20% / R3 13% / R4 7% / R5 5%) vs. decision 32%
@@ -68,7 +68,7 @@ P(Alex Pereira wins) = 0.403  ->  pick: Sergei Pavlovich (60%)
 | Last 5: control-time fraction | 0.01 | 0.14 |
 | Last 5: opponent pre-fight Elo | 1787.53 | 1684.78 |
 
-- skill-only research model P(Alex Pereira) = 0.403; vig-free market = 0.382 (gap +0.020). Market shown for comparison only.
+- skill-only research model P(Alex Pereira) = 0.403; vig-free market = 0.389 (gap +0.014). Market shown for comparison only.
 - method: Alex Pereira by KO 22% / sub 2% / dec 17%; Sergei Pavlovich by KO 38% / sub 4% / dec 18%
 - pick outcome: Sergei Pavlovich by KO/TKO, round 1 (method 38%; round given method 55%; exact outcome 21%)
 - how it ends: finish 65% (R1 35% / R2 20% / R3 10%) vs. decision 35%
@@ -106,7 +106,7 @@ P(Brandon Moreno wins) = 0.685  ->  pick: Brandon Moreno (69%)
 | Last 5: control-time fraction | 0.12 | 0.02 |
 | Last 5: opponent pre-fight Elo | 1598.50 | 1554.86 |
 
-- skill-only research model P(Brandon Moreno) = 0.685; vig-free market = 0.680 (gap +0.005). Market shown for comparison only.
+- skill-only research model P(Brandon Moreno) = 0.685; vig-free market = 0.685 (gap +0.001). Market shown for comparison only.
 - method: Brandon Moreno by KO 13% / sub 11% / dec 45%; Charles Johnson by KO 8% / sub 2% / dec 21%
 - pick outcome: Brandon Moreno by decision (45%)
 - how it ends: finish 34% (R1 17% / R2 11% / R3 6%) vs. decision 66%
@@ -146,7 +146,7 @@ P(King Green wins) = 0.604  ->  pick: King Green (60%)
 | Last 5: control-time fraction | 0.12 | 0.28 |
 | Last 5: opponent pre-fight Elo | 1531.74 | 1627.19 |
 
-- skill-only research model P(King Green) = 0.604; vig-free market = 0.672 (gap -0.067). Market shown for comparison only.
+- skill-only research model P(King Green) = 0.604; vig-free market = 0.665 (gap -0.060). Market shown for comparison only.
 - method: King Green by KO 20% / sub 15% / dec 25%; Jared Gordon by KO 13% / sub 5% / dec 22%
 - pick outcome: King Green by decision (25%)
 - how it ends: finish 53% (R1 28% / R2 17% / R3 8%) vs. decision 47%
@@ -182,7 +182,7 @@ P(Damian Pinas wins) = 0.710  ->  pick: Damian Pinas (71%)
 | Last 5: control-time fraction | 0.11 | unavailable |
 | Last 5: opponent pre-fight Elo | 1491.46 | unavailable |
 
-- skill-only research model P(Damian Pinas) = 0.710; vig-free market = 0.887 (gap -0.177). Market shown for comparison only.
+- skill-only research model P(Damian Pinas) = 0.710; vig-free market = 0.872 (gap -0.162). Market shown for comparison only.
 - method: Damian Pinas by KO 49% / sub 9% / dec 13%; Christopher Ewert by KO 17% / sub 2% / dec 10%
 - pick outcome: Damian Pinas by KO/TKO, round 1 (method 49%; round given method 67%; exact outcome 33%)
 - how it ends: finish 77% (R1 52% / R2 18% / R3 7%) vs. decision 23%
@@ -220,7 +220,7 @@ P(Kyler Phillips wins) = 0.468  ->  pick: Ethyn Ewing (53%; close fight)
 | Last 5: control-time fraction | 0.17 | 0.06 |
 | Last 5: opponent pre-fight Elo | 1614.91 | 1590.63 |
 
-- skill-only research model P(Kyler Phillips) = 0.468; vig-free market = 0.289 (gap +0.180). Market shown for comparison only.
+- skill-only research model P(Kyler Phillips) = 0.468; vig-free market = 0.297 (gap +0.172). Market shown for comparison only.
 - method: Kyler Phillips by KO 10% / sub 4% / dec 32%; Ethyn Ewing by KO 17% / sub 4% / dec 32%
 - pick outcome: Ethyn Ewing by decision (32%)
 - how it ends: finish 36% (R1 17% / R2 11% / R3 7%) vs. decision 64%
@@ -258,7 +258,7 @@ P(Chase Hooper wins) = 0.598  ->  pick: Chase Hooper (60%)
 | Last 5: control-time fraction | 0.48 | 0.16 |
 | Last 5: opponent pre-fight Elo | 1524.65 | 1551.78 |
 
-- skill-only research model P(Chase Hooper) = 0.598; vig-free market = 0.383 (gap +0.215). Market shown for comparison only.
+- skill-only research model P(Chase Hooper) = 0.598; vig-free market = 0.386 (gap +0.213). Market shown for comparison only.
 - method: Chase Hooper by KO 18% / sub 17% / dec 25%; Chris Padilla by KO 14% / sub 5% / dec 21%
 - pick outcome: Chase Hooper by decision (25%)
 - how it ends: finish 55% (R1 28% / R2 18% / R3 9%) vs. decision 45%
@@ -296,7 +296,7 @@ P(Chris Gutierrez wins) = 0.380  ->  pick: Cody Haddon (62%)
 | Last 5: control-time fraction | 0.02 | 0.32 |
 | Last 5: opponent pre-fight Elo | 1607.97 | 1490.95 |
 
-- skill-only research model P(Chris Gutierrez) = 0.380; vig-free market = 0.253 (gap +0.127). Market shown for comparison only.
+- skill-only research model P(Chris Gutierrez) = 0.380; vig-free market = 0.237 (gap +0.143). Market shown for comparison only.
 - method: Chris Gutierrez by KO 9% / sub 5% / dec 23%; Cody Haddon by KO 13% / sub 5% / dec 44%
 - pick outcome: Cody Haddon by decision (44%)
 - how it ends: finish 32% (R1 16% / R2 10% / R3 6%) vs. decision 68%
@@ -312,7 +312,7 @@ P(Chris Gutierrez wins) = 0.380  ->  pick: Cody Haddon (62%)
 | decision (either fighter) | — | — | — | **67.9%** |
 
 ## Quentin Pasley vs. Junior Tafa — Catchweight (222 lb)
-P(Quentin Pasley wins) = 0.745  ->  pick: Quentin Pasley (75%)
+P(Quentin Pasley wins) = 0.753  ->  pick: Quentin Pasley (75%)
 - CAUTION: no UFC history for Quentin Pasley (debut or misspelled name?) — prediction is weak. Pro record outside the UFC: 3-0-0.
 - context: debut: skill 42% and the market 75% pick different fighters — using the market
 - research: Last fights: Junior Tafa lost last time out.
@@ -333,8 +333,8 @@ P(Quentin Pasley wins) = 0.745  ->  pick: Quentin Pasley (75%)
 | Last 5: control-time fraction | unavailable | 0.03 |
 | Last 5: opponent pre-fight Elo | unavailable | 1499.99 |
 
-- skill-only research model P(Quentin Pasley) = 0.422; vig-free market = 0.745 (gap -0.324). Market shown for comparison only.
-- method: Quentin Pasley by KO 43% / sub 13% / dec 19%; Junior Tafa by KO 16% / sub 3% / dec 7%
+- skill-only research model P(Quentin Pasley) = 0.422; vig-free market = 0.753 (gap -0.331). Market shown for comparison only.
+- method: Quentin Pasley by KO 43% / sub 13% / dec 19%; Junior Tafa by KO 15% / sub 2% / dec 7%
 - pick outcome: Quentin Pasley by KO/TKO, round 1 (method 43%; round given method 65%; exact outcome 28%)
 - how it ends: finish 74% (R1 47% / R2 19% / R3 8%) vs. decision 26%
 - likeliest endings: Quentin Pasley by KO/TKO, round 1 (28%), Quentin Pasley by decision (19%), Quentin Pasley by KO/TKO, round 2 (11%)
@@ -342,9 +342,9 @@ P(Quentin Pasley wins) = 0.745  ->  pick: Quentin Pasley (75%)
 
 | ending | R1 | R2 | R3 | any round |
 |---|---|---|---|---|
-| Quentin Pasley by KO/TKO | 27.5% | 10.8% | 4.3% | **42.6%** |
-| Quentin Pasley by submission | 8.1% | 3.4% | 1.4% | **12.9%** |
-| Junior Tafa by KO/TKO | 9.7% | 4.4% | 1.8% | **15.9%** |
+| Quentin Pasley by KO/TKO | 27.8% | 10.9% | 4.3% | **43.0%** |
+| Quentin Pasley by submission | 8.2% | 3.5% | 1.4% | **13.1%** |
+| Junior Tafa by KO/TKO | 9.4% | 4.2% | 1.8% | **15.4%** |
 | Junior Tafa by submission | 1.5% | 0.7% | 0.3% | **2.5%** |
 | decision (either fighter) | — | — | — | **26.1%** |
 
@@ -371,7 +371,7 @@ P(Jacqueline Cavalcanti wins) = 0.569  ->  pick: Jacqueline Cavalcanti (57%; clo
 | Last 5: control-time fraction | 0.03 | 0.70 |
 | Last 5: opponent pre-fight Elo | 1556.80 | 1529.21 |
 
-- skill-only research model P(Jacqueline Cavalcanti) = 0.569; vig-free market = 0.407 (gap +0.162). Market shown for comparison only.
+- skill-only research model P(Jacqueline Cavalcanti) = 0.569; vig-free market = 0.405 (gap +0.164). Market shown for comparison only.
 - method: Jacqueline Cavalcanti by KO 19% / sub 5% / dec 33%; Michelle Montague by KO 7% / sub 10% / dec 26%
 - pick outcome: Jacqueline Cavalcanti by decision (33%)
 - how it ends: finish 41% (R1 20% / R2 13% / R3 8%) vs. decision 59%
@@ -446,7 +446,7 @@ P(Angela Hill wins) = 0.237  ->  pick: Shanelle Dyer (76%)
 | Last 5: control-time fraction | 0.11 | 0.11 |
 | Last 5: opponent pre-fight Elo | 1562.54 | 1454.22 |
 
-- skill-only research model P(Angela Hill) = 0.237; vig-free market = 0.288 (gap -0.051). Market shown for comparison only.
+- skill-only research model P(Angela Hill) = 0.237; vig-free market = 0.282 (gap -0.045). Market shown for comparison only.
 - method: Angela Hill by KO 4% / sub 5% / dec 15%; Shanelle Dyer by KO 14% / sub 5% / dec 57%
 - pick outcome: Shanelle Dyer by decision (57%)
 - how it ends: finish 27% (R1 13% / R2 8% / R3 6%) vs. decision 73%
@@ -461,15 +461,15 @@ P(Angela Hill wins) = 0.237  ->  pick: Shanelle Dyer (76%)
 | Shanelle Dyer by submission | 2.4% | 1.6% | 1.2% | **5.1%** |
 | decision (either fighter) | — | — | — | **72.5%** |
 
-## Roque Conceição Jr. vs. Nilson Rojas — Flyweight
-P(Roque Conceição Jr. wins) = 0.655  ->  pick: Roque Conceição Jr. (66%)
-- CAUTION: no UFC history for Roque Conceição Jr. (debut or misspelled name?) — prediction is weak.
+## Roque Conceição vs. Nilson Rojas — Flyweight
+P(Roque Conceição wins) = 0.655  ->  pick: Roque Conceição (66%)
+- CAUTION: no UFC history for Roque Conceição (debut or misspelled name?) — prediction is weak.
 - context: debut: skill 45% and the market 66% pick different fighters — using the market
 - research: Last fights: Nilson Rojas lost last time out.
 - recent fights, Nilson Rojas: 2026-08-29 loss vs Bilal Hasan (KO/TKO); 2026-07-22 win vs Gonzalo Hanampa (DEC); 2025-08-21 win vs Wallafy de Paulo (KO/TKO)
-- independent model votes for Roque Conceição Jr.: logistic 53.6%, calibrated GBM 40.2%. Their spread is a sensitivity check, not a confidence interval.
+- independent model votes for Roque Conceição: logistic 53.6%, calibrated GBM 40.2%. Their spread is a sensitivity check, not a confidence interval.
 
-| Pre-fight evidence | Roque Conceição Jr. | Nilson Rojas |
+| Pre-fight evidence | Roque Conceição | Nilson Rojas |
 |---|---:|---:|
 | Age | unavailable | 27.64 |
 | Reach (cm) | unavailable | unavailable |
@@ -482,17 +482,17 @@ P(Roque Conceição Jr. wins) = 0.655  ->  pick: Roque Conceição Jr. (66%)
 | Last 5: control-time fraction | unavailable | 0.01 |
 | Last 5: opponent pre-fight Elo | unavailable | 1500.00 |
 
-- skill-only research model P(Roque Conceição Jr.) = 0.449; vig-free market = 0.655 (gap -0.207). Market shown for comparison only.
-- method: Roque Conceição Jr. by KO 31% / sub 12% / dec 22%; Nilson Rojas by KO 18% / sub 4% / dec 12%
-- pick outcome: Roque Conceição Jr. by KO/TKO, round 1 (method 31%; round given method 61%; exact outcome 19%)
+- skill-only research model P(Roque Conceição) = 0.449; vig-free market = 0.655 (gap -0.207). Market shown for comparison only.
+- method: Roque Conceição by KO 31% / sub 12% / dec 22%; Nilson Rojas by KO 18% / sub 4% / dec 12%
+- pick outcome: Roque Conceição by KO/TKO, round 1 (method 31%; round given method 61%; exact outcome 19%)
 - how it ends: finish 66% (R1 40% / R2 18% / R3 8%) vs. decision 34%
-- likeliest endings: Roque Conceição Jr. by decision (22%), Roque Conceição Jr. by KO/TKO, round 1 (19%), Nilson Rojas by decision (12%)
+- likeliest endings: Roque Conceição by decision (22%), Roque Conceição by KO/TKO, round 1 (19%), Nilson Rojas by decision (12%)
 - drivers (log-odds): f1_age -0.17, diff_strike_elo +0.15, f2_age -0.10, f1_age_past_prime -0.07, diff_elo +0.07
 
 | ending | R1 | R2 | R3 | any round |
 |---|---|---|---|---|
-| Roque Conceição Jr. by KO/TKO | 19.3% | 8.5% | 3.7% | **31.5%** |
-| Roque Conceição Jr. by submission | 7.4% | 3.5% | 1.6% | **12.5%** |
+| Roque Conceição by KO/TKO | 19.3% | 8.5% | 3.7% | **31.5%** |
+| Roque Conceição by submission | 7.4% | 3.5% | 1.6% | **12.5%** |
 | Nilson Rojas by KO/TKO | 11.0% | 5.0% | 2.2% | **18.1%** |
 | Nilson Rojas by submission | 2.2% | 1.1% | 0.5% | **3.8%** |
 | decision (either fighter) | — | — | — | **34.1%** |
