@@ -1,26 +1,29 @@
 """Style archetypes and clash features from L5 rates."""
 
 
+from octagon.features.research import primary_style
+
+
 def style_scores(snap: dict) -> dict[str, float]:
     """0-1 archetype scores from a fighter_snapshot-like dict."""
     def g(key: str, default: float = 0.0) -> float:
         value = snap.get(key)
         return float(value) if value is not None else default
 
-    striker = min(1.0, 0.35 * g("slpm_l5") + 0.35 * g("head_share_l5")
-                  + 0.30 * g("kd15_l5") * 3)
-    wrestler = min(1.0, 0.45 * g("td15_l5") + 0.35 * g("td_acc_l5")
-                   + 0.20 * g("ctrl_pct_l5"))
-    grappler = min(1.0, 0.40 * g("ground_share_l5") + 0.40 * g("sub15_l5") * 2
-                   + 0.20 * g("sub_win_rate"))
-    pressure = min(1.0, 0.40 * g("clinch_share_l5") + 0.35 * g("ctrl_pct_l5")
-                   + 0.25 * min(1.0, g("slpm_l5") / 6.0))
+    # Rounded 90th percentiles from pre-2017 fighter snapshots, before the
+    # first tuning fold. Scale each rate before mixing it with proportions.
+    def scaled(key, upper):
+        return min(g(key) / upper, 1.0)
+
+    pace = scaled("slpm_l5", 5.04)
+    ctrl = scaled("ctrl_pct_l5", 0.54)
+    striker = 0.35 * pace + 0.35 * g("head_share_l5") + 0.30 * scaled("kd15_l5", 1.38)
+    wrestler = 0.45 * scaled("td15_l5", 4.42) + 0.35 * g("td_acc_l5") + 0.20 * ctrl
+    grappler = (0.40 * scaled("ground_share_l5", 0.58) + 0.40 * scaled("sub15_l5", 2.59)
+                + 0.20 * g("sub_win_rate"))
+    pressure = 0.40 * scaled("clinch_share_l5", 0.39) + 0.35 * ctrl + 0.25 * pace
     return {"striker": striker, "wrestler": wrestler,
             "grappler": grappler, "pressure": pressure}
-
-
-def _primary(scores: dict[str, float]) -> str:
-    return max(scores, key=scores.get)
 
 
 def style_matchup(f1: dict, f2: dict) -> dict[str, float | None]:
@@ -65,8 +68,8 @@ def style_matchup(f1: dict, f2: dict) -> dict[str, float | None]:
         (s1 - s2) * (a["striker"] + b["striker"]) / 2.0
         if s1 is not None and s2 is not None else None)
 
-    rec1 = f1.get(f"vs_{_primary(b)}_win_pct")
-    rec2 = f2.get(f"vs_{_primary(a)}_win_pct")
+    rec1 = f1.get(f"vs_{primary_style(b)}_win_pct")
+    rec2 = f2.get(f"vs_{primary_style(a)}_win_pct")
     style_record = minus(rec1, rec2)
 
     return {

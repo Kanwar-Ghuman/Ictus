@@ -176,3 +176,21 @@ def test_aliases_are_keyed_the_way_they_are_looked_up():
 
     for key in sherdog.SHERDOG_ALIASES:
         assert normalize_name(key) == key
+
+
+def test_refresh_retries_transient_and_stale_misses_preserving_known_history(tmp_path, monkeypatch):
+    path = tmp_path / "cache.json"
+    history = [{"date": "2020-01-01", "result": "win"}]
+    sherdog.save_cache(path, {
+        "alice": {"name": "Alice", "status": "retry", "regional_fights": history},
+        "bob": {"name": "Bob", "fetched": "2000-01-01", "regional_fights": []},
+        "carol": sherdog._blank("Carol") | {"status": "not_found"},
+    })
+    def fetch(names, delay, known_urls):
+        assert set(names) == {"Alice", "Bob"}
+        return {"Alice": sherdog._blank("Alice") | {"status": "retry"},
+                "Bob": sherdog._blank("Bob") | {"status": "ok", "regional_fights": history}}
+    monkeypatch.setattr(sherdog, "fetch", fetch)
+    records = sherdog.refresh(["Alice", "Bob", "Carol"], path)
+    assert records["Alice"]["regional_fights"] == records["Bob"]["regional_fights"] == history
+    assert records["Alice"]["status"] == "retry"

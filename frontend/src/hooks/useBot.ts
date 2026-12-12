@@ -43,15 +43,21 @@ export function useBot() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     let polls = 0;
     let timer: ReturnType<typeof setTimeout>;
     const loop = async () => {
       await refresh(polls % PLAN_EVERY_POLLS === 0);
+      if (cancelled) return;
       polls += 1;
       timer = setTimeout(loop, STATUS_EVERY_MS);
     };
     void loop();
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      revision.current += 1;
+      clearTimeout(timer);
+    };
   }, [refresh]);
 
   // The bot starts the model by itself when a card has no predictions. Follow

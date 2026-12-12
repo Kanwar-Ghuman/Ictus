@@ -129,6 +129,25 @@ def base_rate_joint(conn, date: str) -> dict[int, dict[str, float]]:
     return out
 
 
+def published_pick(saved, joint, abstain):
+    """Read a frozen call, reconstructing only fields absent from older cards."""
+    p = float(saved["p_f1_wins"])
+    f1, f2 = saved["f1_name"], saved["f2_name"]
+    winner = saved.get("pick_winner")
+    if pd.isna(winner):
+        winner = f1 if p >= 0.5 else f2
+    called = saved.get("pick_called")
+    if pd.isna(called):
+        call_all = saved.get("call_all")
+        called = (pd.notna(call_all) and call_all) or not (abstain[0] <= p <= abstain[1])
+    how, rnd = saved.get("pick_method"), saved.get("pick_round")
+    outcome = finish_round.select_outcome(
+        joint, "f1" if winner == f1 else "f2",
+        frozen_method=how if pd.notna(how) else None,
+        frozen_round=rnd if pd.notna(rnd) else None)
+    return winner, bool(called), outcome
+
+
 def grade(conn, frame: pd.DataFrame, abstain: tuple[float, float]) -> dict:
     """Score frozen predictions against results. Pure data, no rendering."""
     date = str(frame["date"].iat[0])
@@ -153,7 +172,9 @@ def grade(conn, frame: pd.DataFrame, abstain: tuple[float, float]) -> dict:
         joint = {c: float(saved[c]) for c in columns}
         base = base_by_length.get(int(saved["scheduled_rounds"] or 3), {})
 
-        called_group = called_method(joint)
+        pick, called, outcome = published_pick(saved, joint, abstain)
+        called_group = {"KO/TKO": "ko", "SUB": "sub", "DEC": "dec"}[outcome["method"]]
+        selected_round = outcome["round"]
         true_group = GROUP.get(result["method"] or "")
 
         modal_round = None
@@ -167,21 +188,24 @@ def grade(conn, frame: pd.DataFrame, abstain: tuple[float, float]) -> dict:
             "weight_class": saved.get("weight_class"),
             "scheduled_rounds": int(saved["scheduled_rounds"] or 3),
             "p_f1_wins": p,
-            "pick": f1 if p >= 0.5 else f2,
+            "pick": pick,
             "confidence": max(p, 1.0 - p),
-            "called": not (abstain[0] <= p <= abstain[1]),
+            "called": called,
             "winner": winner,
             "method": result["method"],
             "end_round": (int(result["end_round"])
                           if result["end_round"] is not None else None),
-            "correct": bool((p > 0.5) == (label == 1.0)),
+            "correct": bool((pick == f1) == (label == 1.0)),
             "log_loss": float(-(label * np.log(max(p, 1e-12))
                                 + (1 - label) * np.log(max(1 - p, 1e-12)))),
             "method_called": called_group,
             "method_correct": called_group == true_group,
-            "modal_round": modal_round,
-            "round_correct": (None if modal_round is None
-                              else modal_round == int(result["end_round"])),
+            "fight_method_called": called_method(joint),
+            "conditional_round": modal_round,
+            "conditional_round_correct": None if modal_round is None else modal_round == result["end_round"],
+            "modal_round": selected_round,
+            "round_correct": (None if selected_round is None
+                              else true_group in {"ko", "sub"} and selected_round == result["end_round"]),
             "p_actual": joint.get(column) if column else None,
             "p_actual_base": base.get(column) if column else None,
             "label": label,
@@ -194,16 +218,7 @@ def grade(conn, frame: pd.DataFrame, abstain: tuple[float, float]) -> dict:
 
 
 def called_method(joint: dict[str, float]) -> str:
-    """The method family the card called: the likeliest of {ko, sub, dec}.
-
-    This grades what `finish_round.select_outcome` reports, so the two must
-    agree on the rule. It also has to be plain argmax: for a 0-1 score on
-    calibrated probabilities that is the accuracy-maximising choice, and
-    nothing else is.
-
-    The rule itself lives in `method.call_group`, which documents why it is
-    a plain argmax and what the alternative cost.
-    """
+    """Fight-level method after summing both corners. Used as a diagnostic."""
     return method.call_group(_marginal(joint, "ko"), _marginal(joint, "sub"),
                              _marginal(joint, "dec"))
 
@@ -226,8 +241,12 @@ def _aggregates(fights: list[dict]) -> dict:
     actual = np.array([f["p_actual"] for f in fights if f["p_actual"] is not None])
     base = np.array([f["p_actual_base"] for f in fights
                      if f["p_actual_base"] is not None])
+    conditional = [f["conditional_round_correct"] for f in fights if f["conditional_round"] is not None]
     return {
         "n": len(fights),
+        "conditional_round_hits": sum(conditional),
+        "conditional_round_count": len(conditional),
+        "fight_method_hits": sum(f["fight_method_called"] == GROUP.get(f["method"]) for f in fights),
         "winners_correct": int(correct.sum()),
         "accuracy": float(correct.mean()),
         "n_called": int(called.sum()),
@@ -264,6 +283,9 @@ def score_card(conn, card_path: Path, artifact: dict, cfg: dict) -> str:
 def render(graded: dict, frozen: bool) -> str:
     a = graded["aggregates"]
     n = a["n"]
+    called_accuracy = f"{a['called_accuracy']:.0%}" if a["n_called"] else "—"
+    exact = "—" if a["mean_p_actual"] is None else f"{a['mean_p_actual']:.3f}"
+    base = "—" if a["mean_p_actual_base"] is None else f"{a['mean_p_actual_base']:.3f}"
     lines = [
         f"# Scorecard — {graded['event']} ({graded['date']})",
         "",
@@ -304,15 +326,17 @@ def render(graded: dict, frozen: bool) -> str:
         f"| winners correct | {a['winners_correct']}/{n} ({a['accuracy']:.0%}) "
         f"| {n / 2:.1f}/{n} (50%) |",
         f"| winners correct, excluding no-calls | {a['called_correct']}/{a['n_called']} "
-        f"({a['called_accuracy']:.0%}) | {a['n_called'] / 2:.1f}/{a['n_called']} (50%) |",
+        f"({called_accuracy}) | {a['n_called'] / 2:.1f}/{a['n_called']} (50%) |",
         f"| log loss (winner) | {a['log_loss']:.4f} | 0.6931 |",
         f"| Brier (winner) | {a['brier']:.4f} | 0.2500 |",
         f"| method called (KO/sub/dec) | {a['method_correct']}/{n} "
         f"({a['method_correct'] / n:.0%}) | — |",
-        f"| round called, given fighter + method | {a['round_correct']}/{a['n_finishes']} "
+        f"| published finish round | {a['round_correct']}/{a['n_finishes']} "
         f"| — |",
-        f"| mean P(exact outcome) | {a['mean_p_actual']:.3f} "
-        f"| {a['mean_p_actual_base']:.3f} (base rate) |",
+        f"| round given actual winner and method | {a['conditional_round_hits']}/{a['conditional_round_count']} | — |",
+        f"| fight-level method | {a['fight_method_hits']}/{n} | — |",
+        f"| mean P(exact outcome) | {exact} "
+        f"| {base} (base rate) |",
         "",
         "P(exact outcome) is the probability assigned to the fighter × method × "
         "round that actually happened, vs a coin flip times the historical mix.",

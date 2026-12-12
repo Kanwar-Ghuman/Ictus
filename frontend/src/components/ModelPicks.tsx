@@ -11,10 +11,12 @@ export function ModelPicks({ fights, note }: { fights: PlanFight[]; note?: strin
   const picked = fights.filter((fight) => fight.pick);
   if (picked.length === 0) return null;
   const finished = picked.filter((fight) => fight.winner);
+  const settled = picked.filter((fight) => fight.winner || drawn(fight));
   const correct = finished.filter((fight) => fight.pick!.winner === fight.winner);
+  const complete = settled.length === picked.length && settled.length > 0;
 
   const lead = finished.length > 0
-    ? `${correct.length} of ${finished.length} winners right so far`
+    ? `${correct.length} of ${finished.length} winners right${complete ? "" : " so far"}`
     : "Winner, method, and round for every fight";
 
   return (
@@ -74,7 +76,14 @@ function roundLabel(pick: ModelPick): string {
 
 /** How the fight actually ended, once it has, and whether the winner pick was right. */
 function Result({ fight, pick }: { fight: PlanFight; pick: ModelPick }) {
-  if (!fight.winner) return <span className="text-ash">—</span>;
+  if (!fight.winner) {
+    if (drawn(fight)) {
+      const how = [fight.result?.method, fight.result?.round ? `R${fight.result.round}` : null]
+        .filter(Boolean).join(", ");
+      return <span className="text-ash">{how}</span>;
+    }
+    return <span className="text-ash">—</span>;
+  }
   const right = pick.winner === fight.winner;
   const how = [fight.result?.method, fight.result?.round ? `R${fight.result.round}` : null]
     .filter(Boolean).join(", ");
@@ -84,4 +93,9 @@ function Result({ fight, pick }: { fight: PlanFight; pick: ModelPick }) {
       {how && <span className="text-ash"> · {how}</span>}
     </span>
   );
+}
+
+function drawn(fight: PlanFight): boolean {
+  const method = fight.result?.method ?? "";
+  return method === "Draw" || method === "No contest";
 }

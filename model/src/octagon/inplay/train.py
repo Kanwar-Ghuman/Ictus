@@ -44,7 +44,7 @@ def ece(y: np.ndarray, p: np.ndarray, bins: int = 10) -> float:
 def metrics(y, p) -> dict:
     y, p = np.asarray(y), np.clip(np.asarray(p, dtype=float), 1e-6, 1 - 1e-6)
     return {"n": len(y), "log_loss": log_loss(y, p, labels=[0, 1]),
-            "brier": brier_score_loss(y, p), "accuracy": float(((p > 0.5) == y).mean()),
+            "brier": brier_score_loss(y, p), "accuracy": float(((p >= 0.5) == y).mean()),
             "ece": ece(y, p)}
 
 

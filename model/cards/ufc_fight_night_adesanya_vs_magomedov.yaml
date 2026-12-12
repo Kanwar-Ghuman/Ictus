@@ -1,0 +1,129 @@
+date: '2026-12-05'
+event: 'UFC Fight Night: Adesanya vs. Kopylov'
+fights:
+- fighter1: Israel Adesanya
+  fighter2: Roman Kopylov
+  weight_class: Middleweight
+  title_fight: false
+  rounds: 5
+  section: Main card
+  odds:
+  - 1.62
+  - 2.35
+- fighter1: Ian Machado Garry
+  fighter2: Yaroslav Amosov
+  weight_class: Welterweight
+  title_fight: false
+  rounds: 3
+  section: Main card
+  odds:
+  - 1.56
+  - 2.38
+- fighter1: Luke Riley
+  fighter2: Gabriel Santos
+  weight_class: Featherweight
+  title_fight: false
+  rounds: 3
+  section: Main card
+  odds:
+  - 1.77
+  - 2.05
+- fighter1: Levan Chokheli
+  fighter2: Islam Dulatov
+  weight_class: Welterweight
+  title_fight: false
+  rounds: 3
+  section: Main card
+  odds:
+  - 2.35
+  - 1.62
+- fighter1: Mairon Santos
+  fighter2: Akbar Abdullaev
+  weight_class: Lightweight
+  title_fight: false
+  rounds: 3
+  section: Main card
+  odds:
+  - 3.6
+  - 1.31
+- fighter1: Magomed Tuchalov
+  fighter2: Ion Cutelaba
+  weight_class: Light Heavyweight
+  title_fight: false
+  rounds: 3
+  section: Main card
+  odds:
+  - 1.56
+  - 2.5
+- fighter1: Uran Satybaldiev
+  fighter2: Ivan Gnizditskiy
+  weight_class: Light Heavyweight
+  title_fight: false
+  rounds: 3
+  section: Preliminary card
+  odds:
+  - 1.68
+  - 2.22
+- fighter1: Abdul Hussein
+  fighter2: Hecher Sosa
+  weight_class: Bantamweight
+  title_fight: false
+  rounds: 3
+  section: Preliminary card
+  odds:
+  - 1.56
+  - 2.51
+- fighter1: Mateusz Rebecki
+  fighter2: Elves Brener
+  weight_class: Lightweight
+  title_fight: false
+  rounds: 3
+  section: Preliminary card
+  odds:
+  - 1.715
+  - 2.185
+- fighter1: Modestino Rodrigues
+  fighter2: Matthieu Duclos
+  weight_class: Middleweight
+  title_fight: false
+  rounds: 3
+  section: Preliminary card
+  odds:
+  - 2.08
+  - 1.78
+- fighter1: Bruno Silva
+  fighter2: Jafel Filho
+  weight_class: Flyweight
+  title_fight: false
+  rounds: 3
+  section: Preliminary card
+  odds:
+  - 2.1
+  - 1.77
+- fighter1: Pavel Andrusca
+  fighter2: Mahammadali Osmanli
+  weight_class: Bantamweight
+  title_fight: false
+  rounds: 3
+  section: Preliminary card
+  odds:
+  - 1.83
+  - 2.0
+- fighter1: Marco Tulio
+  fighter2: JunYong Park
+  weight_class: Middleweight
+  title_fight: false
+  rounds: 3
+  section: Preliminary card
+  odds:
+  - 1.56
+  - 2.5
+- fighter1: Anvarbek Daniyalbekov
+  fighter2: Robert Bryczek
+  weight_class: Middleweight
+  title_fight: false
+  rounds: 3
+  section: Announced
+  odds:
+  - 1.42
+  - 2.94

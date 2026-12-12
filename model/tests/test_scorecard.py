@@ -206,3 +206,17 @@ def test_grading_calls_the_same_method_the_card_reported():
         reported = finish_round.select_outcome(series, "f1")["method"]
         graded = scorecard.called_method(row)
         assert graded == {"KO/TKO": "ko", "SUB": "sub", "DEC": "dec"}[reported]
+
+
+def test_frozen_pick_and_legacy_tie_are_graded_as_displayed():
+    db = _conn([("Alice", "Bob", "fighter1", "KO/TKO", 2)])
+    frame = _frozen(("Alice", "Bob", 0.5, {"f1_dec": 0.5, "f2_dec": 0.5, "call_all": True}))
+    old = scorecard.grade(db, frame, (0.4, 0.6))["fights"][0]
+    assert old["called"] and old["correct"] and old["pick"] == "Alice"
+    frame = frame.assign(pick_called=False, pick_winner="Bob", pick_method="KO/TKO", pick_round=2)
+    graded = scorecard.grade(db, frame, (0.4, 0.6))
+    bout = graded["fights"][0]
+    assert not bout["called"] and not bout["correct"]
+    assert bout["method_correct"] and bout["round_correct"]
+    assert bout["fight_method_called"] == "dec"
+    assert "0/0" in scorecard.render(graded, frozen=True)

@@ -283,7 +283,7 @@ def ending_summary(joint: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(out, index=joint.index)
 
 
-def select_outcome(joint_row, corner: str) -> dict:
+def select_outcome(joint_row, corner: str, *, frozen_method=None, frozen_round=None) -> dict:
     """Choose a coherent method first, then a round conditional on it.
 
     Taking the largest cell from the full method-by-round grid can call KO
@@ -300,7 +300,8 @@ def select_outcome(joint_row, corner: str) -> dict:
         "sub": sum(float(joint_row[f"{corner}_sub_r{r}"]) for r in ROUNDS),
         "dec": float(joint_row[f"{corner}_dec"]),
     }
-    group = max(masses, key=masses.get)
+    group = (max(masses, key=masses.get) if frozen_method is None else
+             {"KO/TKO": "ko", "SUB": "sub", "DEC": "dec"}[frozen_method])
     method_probability = masses[group]
     if group == "dec":
         return {
@@ -315,7 +316,8 @@ def select_outcome(joint_row, corner: str) -> dict:
     round_values = {
         r: float(joint_row[f"{corner}_{group}_r{r}"]) for r in ROUNDS
     }
-    round_number = max(round_values, key=round_values.get)
+    round_number = (max(round_values, key=round_values.get) if frozen_round is None
+                    else int(frozen_round))
     exact_probability = round_values[round_number]
     conditional_round = (
         exact_probability / method_probability if method_probability > 0 else 0.0

@@ -11,6 +11,12 @@ the validation backtest:
   broadcast, so a price that is sliding is information the model lacks.
 * Both sides. Buying the other fighter after one is held only pays the fee
   and the spread twice.
+
+* Expensive in-fight buys. Nothing over 75 cents once a fight has started.
+  On November 14, 2026 one fighter bought four times at 78-86 cents lost
+  $14.51. Replayed over all three real-money nights, this rule blocks only
+  losing buys. A rule against buying lower than the last buy was tried and
+  dropped: it would have blocked $10.32 of winners for $3.44 of losers.
 """
 
 from __future__ import annotations
@@ -55,6 +61,14 @@ class PriceTape:
 def longshot_reason(price: Decimal, policy: RiskPolicy) -> str | None:
     if price < policy.min_price:
         return f"Longshot: {price * 100:.0f}¢ is under the {policy.min_price * 100:.0f}¢ floor"
+    return None
+
+
+def expensive_reason(price: Decimal, policy: RiskPolicy) -> str | None:
+    """In-fight only."""
+    if price > policy.max_inplay_price:
+        return (f"Too expensive mid-fight: {price * 100:.0f}¢ is over the "
+                f"{policy.max_inplay_price * 100:.0f}¢ ceiling")
     return None
 
 

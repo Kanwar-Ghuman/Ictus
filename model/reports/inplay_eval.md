@@ -9,7 +9,7 @@ Kalshi prices exist to compare against. Profitability needs forward paper tradin
 
 - Train: closing-line prior, before 2022-01-01 (3857 rows).
 - Validation: closing-line prior, 2022–2023 (993 rows); selects C, then the three-round slope.
-- Test: skill-model prior, 2024+ (2137 rows); reported once.
+- Test: skill-model prior, 2024+ (2178 rows); reported once.
 - Selected C = 0.03 (validation log loss by C: 0.01: 0.5239, 0.03: 0.5227, 0.1: 0.5227, 0.3: 0.5233, 1.0: 0.5236).
 - Saved artifact refit on 4850 closing-line rows through 2023.
 
@@ -22,11 +22,11 @@ Kalshi prices exist to compare against. Profitability needs forward paper tradin
 | valid (p_market) | 2 | 395 | 0.6154 → **0.4204** | 0.2133 → 0.1354 | 67.3% → 81.3% | 0.050 → 0.037 |
 | valid (p_market) | 3 | 44 | 0.7915 → **0.7426** | 0.2920 → 0.2250 | 45.5% → 63.6% | 0.225 → 0.228 |
 | valid (p_market) | 4 | 39 | 0.7726 → **0.7805** | 0.2860 → 0.2284 | 46.2% → 66.7% | 0.215 → 0.181 |
-| test (p_skill) | all | 2137 | 0.6449 → **0.5070** | 0.2265 → 0.1690 | 63.2% → 74.6% | 0.037 → 0.030 |
-| test (p_skill) | 1 | 1105 | 0.6431 → **0.5797** | 0.2257 → 0.1976 | 63.5% → 69.0% | 0.034 → 0.043 |
-| test (p_skill) | 2 | 877 | 0.6428 → **0.4490** | 0.2255 → 0.1459 | 63.6% → 79.1% | 0.043 → 0.029 |
-| test (p_skill) | 3 | 82 | 0.6734 → **0.3536** | 0.2394 → 0.1144 | 58.5% → 85.4% | 0.117 → 0.077 |
-| test (p_skill) | 4 | 73 | 0.6647 → **0.2765** | 0.2357 → 0.0758 | 58.9% → 91.8% | 0.116 → 0.080 |
+| test (p_skill) | all | 2178 | 0.6420 → **0.5032** | 0.2252 → 0.1675 | 63.3% → 75.1% | 0.039 → 0.026 |
+| test (p_skill) | 1 | 1125 | 0.6398 → **0.5758** | 0.2243 → 0.1961 | 63.2% → 69.7% | 0.032 → 0.036 |
+| test (p_skill) | 2 | 895 | 0.6412 → **0.4458** | 0.2248 → 0.1445 | 63.6% → 79.4% | 0.034 → 0.034 |
+| test (p_skill) | 3 | 84 | 0.6647 → **0.3473** | 0.2351 → 0.1116 | 61.9% → 85.7% | 0.123 → 0.073 |
+| test (p_skill) | 4 | 74 | 0.6586 → **0.2711** | 0.2328 → 0.0737 | 62.2% → 91.9% | 0.129 → 0.078 |
 
 Rounds 3–4 exist only for five-round fights; their samples are small.
 The validation rows also chose the slope, so read calibration on the test rows.
@@ -41,8 +41,8 @@ Slopes: 3 rounds × 1.315.
 
 | three-round test fights | n | log loss | Brier | ECE |
 |---|---:|---|---|---|
-| raw | 1755 | 0.5154 | 0.1723 | 0.031 |
-| with slope | 1755 | 0.5147 | 0.1717 | 0.032 |
+| raw | 1788 | 0.5124 | 0.1711 | 0.032 |
+| with slope | 1788 | 0.5112 | 0.1703 | 0.022 |
 
 ## Coefficients (scaled features)
 

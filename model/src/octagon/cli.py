@@ -138,15 +138,16 @@ def cmd_train(args: argparse.Namespace, cfg: dict) -> None:
 
     oos = gbm.walk_forward_predict(df, windows, params, seed=seed,
                                    include_raw=include_raw, n_seeds=n_seeds)
-    mask = oos.notna()
+    available = oos.notna()
+    iso = calibration.fit_isotonic(df.loc[available, "label"], oos[available])
+    cross_cal = calibration.walk_forward(df["date"], df["label"], oos, windows)
+    mask = cross_cal.notna()
     y_oos = df.loc[mask, "label"].to_numpy(dtype=float)
     p_oos = oos[mask].to_numpy()
-    iso = calibration.fit_isotonic(y_oos, p_oos)
-    p_cal = calibration.apply(iso, p_oos)
-    print(f"  train-era OOS ({mask.sum()} fights): "
-          f"log loss {metrics.log_loss(y_oos, p_oos):.4f} -> "
-          f"{metrics.log_loss(y_oos, p_cal):.4f} calibrated, "
-          f"ECE {metrics.ece(y_oos, p_oos):.4f} -> {metrics.ece(y_oos, p_cal):.4f}")
+    p_cal = cross_cal[mask].to_numpy()
+    print(f"  chronological calibration ({mask.sum()} fights): "
+          f"raw loss {metrics.log_loss(y_oos, p_oos):.4f}, "
+          f"calibrated loss {metrics.log_loss(y_oos, p_cal):.4f}")
 
     lr_C, lr_half_life, lr_loss = logistic.tune(df, windows)
     print(f"  logistic: C={lr_C:g}, recency half-life="
@@ -261,7 +262,7 @@ def cmd_train(args: argparse.Namespace, cfg: dict) -> None:
         "weight_method_base": weight_method_base,
         "feature_list": feature_list,
         "feature_fingerprint": feature_fingerprint(df, through, include_raw),
-        "feature_fingerprint_version": 1,
+        "feature_fingerprint_version": 2,
         "splits": dict(cfg["splits"]),
         "through": through,
         "seed": seed,
@@ -522,7 +523,7 @@ def cmd_weekend(args: argparse.Namespace, cfg: dict) -> None:
     before it will predict.
     """
     def step(number: int, title: str) -> None:
-        print(f"\n=== {number}/6 {title} ===")
+        print(f"\n=== {number}/7 {title} ===")
 
     step(1, "this weekend's card and sportsbook odds")
     card = cmd_fetch_card(argparse.Namespace(event=None, date=None, out=None), cfg)
@@ -535,16 +536,24 @@ def cmd_weekend(args: argparse.Namespace, cfg: dict) -> None:
         # Debutants lose their pre-UFC record; everyone else is unaffected.
         print(f"Skipped: {exc}")
 
-    step(3, "newest fight results")
+    step(3, "gyms: this card's fighters and anyone new")
+    try:
+        cmd_fetch_camps(argparse.Namespace(card=str(card), card_days=30, retry_misses=False,
+                                           delay=None, workers=3), cfg)
+    except (SystemExit, OSError, ValueError) as exc:
+        # A fighter without a gym on file just has no gym features.
+        print(f"Skipped: {exc}")
+
+    step(4, "newest fight results")
     cmd_refresh_data(args, cfg)
 
-    step(4, "refit the prediction model on the new data")
+    step(5, "refit the prediction model on the new data")
     cmd_train(argparse.Namespace(trials=40, through=None, reuse_params=True), cfg)
 
-    step(5, "refit the in-fight model")
+    step(6, "refit the in-fight model")
     cmd_train_inplay(args, cfg)
 
-    step(6, "predictions")
+    step(7, "predictions")
     cmd_predict(argparse.Namespace(card=str(card)), cfg)
     print(f"\nReady. Predictions for {card.stem} are saved. Start the bot with ./ictus.sh")
 
@@ -589,6 +598,39 @@ def cmd_fetch_sherdog(args: argparse.Namespace, cfg: dict) -> None:
     with_fights = sum(1 for r in media.values() if r.get("regional_fights"))
     print(f"\n{with_fights}/{len(media)} fighters have Sherdog fight history. "
           f"Cache: {cache_path}")
+
+
+def cmd_fetch_camps(args: argparse.Namespace, cfg: dict) -> None:
+    """Fetch every fighter's gym from Sherdog. Only fighters not cached yet,
+    unless --card-days asks to refresh a card's fighters."""
+    from datetime import date, timedelta
+
+    from octagon.db.schema import connect
+    from octagon.scraping import sherdog
+
+    conn = connect(resolve_path(cfg["data"]["db_path"]))
+    names = {r[0] for r in conn.execute("SELECT fighter1 FROM fights UNION SELECT fighter2 FROM fights")}
+    cards = [Path(args.card)] if args.card else []
+    card_names = {n for path in cards for n in card_fighter_names(path)}
+    delay = args.delay if args.delay is not None else cfg["scraping"]["sherdog_delay_seconds"]
+    path = resolve_path(cfg["data"]["camps_cache"])
+    known_urls = {key: r["sherdog_url"] for key, r in
+                  sherdog.load_cache(resolve_path(cfg["data"]["sherdog_cache"])).items()
+                  if r.get("sherdog_url")}
+
+    def report(record: dict) -> None:
+        print(f"  {record['name']:28} {record.get('association') or '-'}", flush=True)
+
+    stale = (date.today() - timedelta(days=args.card_days)).isoformat()
+    if card_names:
+        # A card's fighters can change gyms between fights; keep theirs fresh.
+        sherdog.refresh_associations(sorted(card_names), path, delay, known_urls,
+                                     stale_before=stale, on_progress=report)
+    cache = sherdog.refresh_associations(sorted(names | card_names), path, delay, known_urls,
+                                         retry_misses=args.retry_misses, on_progress=report,
+                                         workers=args.workers)
+    with_gym = sum(1 for r in cache.values() if r.get("association"))
+    print(f"\n{with_gym}/{len(cache)} fighters have a gym on Sherdog. Cache: {path}")
 
 
 def cmd_load_regional(args: argparse.Namespace, cfg: dict) -> None:
@@ -642,45 +684,10 @@ def cmd_predict(args: argparse.Namespace, cfg: dict) -> None:
 
 
 def _post_picks(picks: Path) -> None:
-    """Commit and push the picks file so the deployed site updates.
+    """Commit and push the picks file so the deployed site updates."""
+    from octagon.site import post_site_file
 
-    Only that file is committed. The push waits until it is the only commit
-    main is ahead by, so an unrelated local commit is not published with it.
-    """
-    import subprocess
-
-    repo = picks.resolve().parents[2]
-    rel = str(picks.resolve().relative_to(repo))
-
-    def run(*args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(args, cwd=repo, capture_output=True, text=True)
-
-    branch = run("git", "branch", "--show-current")
-    if branch.returncode != 0 or branch.stdout.strip() != "main":
-        print(f"Saved {rel}. It goes on the site when main is pushed.")
-        return
-    if run("git", "add", "--", rel).returncode != 0:
-        print(f"Saved {rel}. Could not stage it for the site.")
-        return
-    staged = run("git", "diff", "--cached", "--quiet", "--", rel)
-    if staged.returncode == 0:
-        print("The site already has these picks.")
-        return
-    if staged.returncode != 1:
-        print(f"Saved {rel}. Could not check whether it changed.")
-        return
-    committed = run("git", "commit", "-m", "Publish the latest model picks.", "--", rel)
-    if committed.returncode != 0:
-        print(f"Saved {rel}. The site commit did not finish.")
-        return
-    ahead = run("git", "rev-list", "--count", "origin/main..HEAD")
-    if ahead.returncode != 0 or ahead.stdout.strip() != "1":
-        print(f"Saved {rel} in a local commit. Push main to update the site.")
-        return
-    if run("git", "push", "origin", "HEAD").returncode != 0:
-        print(f"Saved {rel}. The push did not finish.")
-        return
-    print("Pushed. The site updates when that deploy finishes.")
+    post_site_file(picks, "Publish the latest model picks.")
 
 
 def warn_missing_media(card_path: Path, cfg: dict) -> None:
@@ -1064,6 +1071,18 @@ def main() -> None:
                         "by link instead of by name, which is the only safe way "
                         "to tell two fighters called Daniel Rodriguez apart")
     p.set_defaults(func=cmd_fetch_sherdog)
+
+    p = sub.add_parser("fetch-camps", help="fetch every fighter's gym from Sherdog")
+    p.add_argument("--card", help="card YAML whose fighters' gyms are refreshed")
+    p.add_argument("--card-days", type=int, default=30,
+                   help="refresh a card fighter's gym if older than this (default 30)")
+    p.add_argument("--retry-misses", action="store_true",
+                   help="try again for fighters whose Sherdog page was not found")
+    p.add_argument("--workers", type=int, default=1,
+                   help="fetch this many fighters side by side (the first full fill uses 3)")
+    p.add_argument("--delay", type=float, default=None,
+                   help="seconds between Sherdog requests (default: scraping.sherdog_delay_seconds)")
+    p.set_defaults(func=cmd_fetch_camps)
 
     p = sub.add_parser("load-regional",
                        help="load regional fights into the DB (run after fetch-sherdog)")

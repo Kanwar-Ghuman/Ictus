@@ -24,7 +24,7 @@ flowchart LR
   I --> K[Ledger]
 ```
 
-The bot bets one number per fight: the sportsbook line ESPN streams with the fight, nudged by the model. During a fight the live clock and stats reprice it. An order also has to pass the guards: no longshots under 20¢, never both fighters, and no buying a price that is falling.
+The bot bets one number per fight: the sportsbook line ESPN streams with the fight, nudged by the model. During a fight the live clock and stats reprice it. An order also has to pass the guards: no longshots under 20¢, nothing over 75¢ once a fight has started, never both fighters, and no buying a price that is falling.
 
 ## Kalshi bot
 

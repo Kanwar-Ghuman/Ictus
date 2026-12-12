@@ -23,8 +23,8 @@ def test_regional_features_use_only_pre_debut_fights():
     assert snapshot["pre_ufc_fights"] == 3
     assert snapshot["pre_ufc_wins"] == 2
     assert snapshot["pre_ufc_losses"] == 1
-    assert snapshot["pre_ufc_draws"] is None  # draw not before this date
-    assert snapshot["pre_ufc_amateur_bouts"] is None
+    assert snapshot["pre_ufc_draws"] == 0  # draw not before this date
+    assert snapshot["pre_ufc_amateur_bouts"] == 0
 
     # Take snapshot before 2021-01-01: should include all 4 fights
     snapshot_all = regional_snapshot(fights, "2021-01-01")
@@ -131,7 +131,7 @@ def test_a_corrected_scrape_replaces_the_fighters_rows(tmp_path):
 
     rows = load_regional(db)["michael oliveira"]
     assert [f["date"] for f in rows] == ["2025-10-14"]
-    assert regional_snapshot(rows, "2026-08-01")["pre_ufc_losses"] is None
+    assert regional_snapshot(rows, "2026-08-01")["pre_ufc_losses"] == 0
 
 
 def test_reloading_the_same_cache_twice_is_not_a_double_count(tmp_path):
@@ -237,3 +237,32 @@ def test_regional_elo_ignores_fights_on_or_after_the_snapshot_date():
     after = regional_elo(fights[:1], "2025-01-01")
     assert before == after
     assert regional_elo([], "2025-01-01") is None
+
+
+def test_verified_alias_keeps_one_regional_bout_and_one_ufc_history(tmp_path):
+    from octagon.features.build import load_bouts
+
+    db = connect(tmp_path / "alias.db")
+    init_db(db)
+    for name, day in [("Bia Mesquita", "2025-10-01"), ("Beatriz Mesquita", "2026-03-01")]:
+        _insert_ufc_fight(db, name, day)
+        db.execute("INSERT INTO regional_fights(fighter_name,date,opponent,result,source) "
+                   "VALUES (?, '2024-08-01', 'Same Opponent', 'win', 'sherdog')", (name,))
+    assert [b.fighter1 for b in load_bouts(db)] == ["Bia Mesquita"] * 2
+    rows = load_regional(db)["bia mesquita"]
+    assert len(rows) == 1
+    assert regional_snapshot(rows, "2026-04-01")["pre_ufc_wins"] == 1
+
+
+def test_refreshing_alias_record_replaces_stale_bouts_in_both_spellings(tmp_path):
+    db = connect(tmp_path / "alias.db")
+    init_db(db)
+    for spelling in ("Bia Mesquita", "Beatriz Mesquita"):
+        db.execute("INSERT INTO regional_fights(fighter_name,date,opponent,result,source) "
+                   "VALUES (?, '2023-08-01', 'Old Opponent', 'win', 'sherdog')", (spelling,))
+    cache = tmp_path / "cache.json"
+    cache.write_text(json.dumps({"beatriz mesquita": {"name": "Beatriz Mesquita",
+        "regional_fights": [{"date": "2024-08-01", "result": "win", "opponent": "New Opponent"}]}}))
+    load_regional_records(db, cache, tmp_path / "missing-media.json")
+    rows = load_regional(db)["bia mesquita"]
+    assert [row["opponent"] for row in rows] == ["New Opponent"]

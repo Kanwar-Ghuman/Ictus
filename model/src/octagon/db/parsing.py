@@ -190,6 +190,15 @@ _FOLD = str.maketrans({
 })
 
 
+# Verified aliases, keyed by folded and sorted name tokens.
+_ALIAS_KEYS = {"beatriz mesquita": "bia mesquita"}
+_CANONICAL_NAMES = {"bia mesquita": "Bia Mesquita"}
+
+
+def canonical_fighter_name(name: str) -> str:
+    return _CANONICAL_NAMES.get(normalize_name(name), name)
+
+
 @functools.lru_cache(maxsize=4096)
 def normalize_name(s: str) -> str:
     """Accent/order/case-insensitive key for matching names across sources.
@@ -207,4 +216,5 @@ def normalize_name(s: str) -> str:
     decomposed = unicodedata.normalize("NFKD", folded)
     ascii_only = "".join(c for c in decomposed if not unicodedata.combining(c))
     tokens = re.findall(r"[a-z]+", ascii_only.lower())
-    return " ".join(sorted(tokens))
+    key = " ".join(sorted(tokens))
+    return _ALIAS_KEYS.get(key, key)

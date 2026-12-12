@@ -210,6 +210,7 @@ def _collect(collector: Collector, hub: Hub) -> dict[str, Any]:
 
 
 async def _poll(collector: Collector, hub: Hub, interval: float) -> None:
+    posted = False
     try:
         while True:
             message = await asyncio.to_thread(_collect, collector, hub)
@@ -217,9 +218,22 @@ async def _poll(collector: Collector, hub: Hub, interval: float) -> None:
             # and event-only changes must reach consumers. The envelope keeps
             # source time separate so a heartbeat cannot refresh stale data.
             await hub.publish(message)
+            if not posted:
+                posted = await asyncio.to_thread(_post_results, message)
             await asyncio.sleep(interval)
     except asyncio.CancelledError:
         raise
+
+
+def _post_results(message: dict[str, Any]) -> bool:
+    """Ask the site publisher once the card is over. A failure is reported once."""
+    try:
+        from octagon.site import publish_card_results
+
+        return publish_card_results(message)
+    except Exception as exc:
+        print(f"Card results were not posted: {exc}")
+        return True
 
 
 def build_collector(

@@ -28,5 +28,8 @@ function subtitle(card: SavedCard, count: number): string {
   const when = card.date ? new Date(`${card.date}T00:00:00`).toLocaleDateString("en-US", {
     month: "long", day: "numeric", year: "numeric",
   }) : "";
-  return [when, `${count} fights`].filter(Boolean).join(" · ");
+  const decided = (card.fights ?? []).filter((fight) => fight.winner);
+  const right = decided.filter((fight) => fight.pick?.winner === fight.winner).length;
+  const record = decided.length ? `${right} of ${decided.length} right` : "";
+  return [when, `${count} fights`, record].filter(Boolean).join(" · ");
 }

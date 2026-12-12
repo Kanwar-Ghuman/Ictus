@@ -31,7 +31,7 @@ _DEFAULT_OPP_ELO = 1450.0
 _AMATEUR_OPP_ELO = 1350.0
 
 
-def load_regional(conn: sqlite3.Connection) -> dict[str, dict]:
+def load_regional(conn: sqlite3.Connection) -> dict[str, list[dict]]:
     """Load regional fight records indexed by normalized fighter name.
 
     Returns: {normalize_name(fighter_name): {fight records list}}
@@ -39,12 +39,19 @@ def load_regional(conn: sqlite3.Connection) -> dict[str, dict]:
     from octagon.db.parsing import normalize_name
 
     regional = {}
+    seen = set()
     try:
         conn.row_factory = sqlite3.Row
         for row in conn.execute(
                 "SELECT fighter_name, date, opponent, result, method, org, is_amateur "
                 "FROM regional_fights"):
             norm_key = normalize_name(row["fighter_name"])
+            opponent = normalize_name(row["opponent"] or "")
+            if opponent:
+                bout_key = (norm_key, row["date"], opponent)
+                if bout_key in seen:
+                    continue
+                seen.add(bout_key)
             if norm_key not in regional:
                 regional[norm_key] = []
             regional[norm_key].append({
@@ -134,13 +141,13 @@ def regional_snapshot(
     amateur_bouts = sum(1 for f in pre_debut if f["is_amateur"])
 
     empty = {
-        "pre_ufc_wins": wins if wins > 0 else None,
-        "pre_ufc_losses": losses if losses > 0 else None,
-        "pre_ufc_draws": draws if draws > 0 else None,
+        "pre_ufc_wins": wins if total > 0 else None,
+        "pre_ufc_losses": losses if total > 0 else None,
+        "pre_ufc_draws": draws if total > 0 else None,
         "pre_ufc_fights": total if total > 0 else None,
         "pre_ufc_finish_rate": finish_rate,
         "pre_ufc_win_pct": win_pct if total > 0 else None,
-        "pre_ufc_amateur_bouts": amateur_bouts if amateur_bouts > 0 else None,
+        "pre_ufc_amateur_bouts": amateur_bouts if total > 0 else None,
         "pre_ufc_ko_rate": None,
         "pre_ufc_sub_rate": None,
         "pre_ufc_finish_loss_rate": None,

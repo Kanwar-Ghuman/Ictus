@@ -44,6 +44,10 @@ class Ledger:
                     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                     UNIQUE(session_id, bout_id)
                 );
+                CREATE TABLE IF NOT EXISTS started_bouts (
+                    session_id TEXT NOT NULL REFERENCES sessions(id), bout_id TEXT NOT NULL,
+                    PRIMARY KEY(session_id, bout_id)
+                );
                 CREATE TABLE IF NOT EXISTS blocked_bouts (
                     session_id TEXT NOT NULL REFERENCES sessions(id), bout_id TEXT NOT NULL,
                     reason TEXT NOT NULL, PRIMARY KEY(session_id, bout_id)
@@ -184,6 +188,15 @@ class Ledger:
                               (session_id,)).fetchall()
         return {row["bout_id"]: {"winner": row["winner"]} if row["winner"] else {"split": True}
                 for row in rows}
+
+    def record_start(self, session_id: str, bout_id: str):
+        with self.connection() as db:
+            db.execute("INSERT OR IGNORE INTO started_bouts VALUES(?,?)", (session_id, bout_id))
+
+    def started_bouts(self, session_id: str) -> set[str]:
+        with self.connection() as db:
+            return {row[0] for row in db.execute(
+                "SELECT bout_id FROM started_bouts WHERE session_id=?", (session_id,))}
 
     def block_bout(self, session_id: str, bout_id: str, reason: str):
         with self.connection() as db:

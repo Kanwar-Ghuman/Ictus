@@ -13,7 +13,7 @@ _OUTCOME_COLUMNS = (
 
 
 def feature_fingerprint(df: pd.DataFrame, through: str,
-                        include_raw: bool) -> str:
+                        include_raw: bool, version: int = 2) -> str:
     """Hash the exact historical feature snapshot used for tuning.
 
     Card prediction intentionally refits estimators on newly appended fights,
@@ -25,18 +25,22 @@ def feature_fingerprint(df: pd.DataFrame, through: str,
     from octagon.models.gbm import feature_frame
 
     snapshot = df[df["date"] <= through].copy()
-    sort_columns = [c for c in ("date", "fight_id") if c in snapshot]
+    identity = ("date", "fight_uid", "f1_name", "f2_name") if version == 2 else ("date", "fight_id")
+    sort_columns = [c for c in identity if c in snapshot]
     if sort_columns:
         snapshot = snapshot.sort_values(sort_columns, kind="stable")
     snapshot = snapshot.reset_index(drop=True)
 
     features = feature_frame(snapshot, include_raw=include_raw)
-    metadata = snapshot[[c for c in _OUTCOME_COLUMNS if c in snapshot]].copy()
+    fields = _OUTCOME_COLUMNS if version == 1 else (
+        "fight_uid", "date", "f1_name", "f2_name", "label", "method", "end_round",
+        "duration_s", "f1_odds", "f2_odds")
+    metadata = snapshot[[c for c in fields if c in snapshot]].copy()
     frame = pd.concat([metadata.reset_index(drop=True),
                        features.reset_index(drop=True)], axis=1)
 
     digest = hashlib.sha256()
-    digest.update(f"octagon-feature-snapshot-v1\n{len(frame)}\n".encode())
+    digest.update(f"octagon-feature-snapshot-v{version}\n{len(frame)}\n".encode())
     for column in frame.columns:
         digest.update(f"{column}\n".encode())
         series = frame[column]
@@ -58,8 +62,12 @@ def verify_artifact_snapshot(df: pd.DataFrame, artifact: dict) -> None:
     expected = artifact.get("feature_fingerprint")
     if not expected:  # compatibility for artifacts produced before v2.8
         return
+    version = artifact.get("feature_fingerprint_version", 1)
+    if version not in (1, 2):
+        raise SystemExit("Unsupported feature fingerprint version. Rebuild and retrain the artifact.")
     actual = feature_fingerprint(
-        df, str(artifact["through"]), bool(artifact.get("include_raw", False)))
+        df, str(artifact["through"]), bool(artifact.get("include_raw", False)),
+        version=version)
     if actual != expected:
         raise SystemExit(
             "The feature history no longer matches the data used to tune this "
@@ -119,7 +127,7 @@ def verify_evaluation_artifact(df: pd.DataFrame, artifact: dict,
                 f"{train_end}. This artifact cannot produce a holdout report. Run "
                 f"`octagon train --through {train_end}` without --reuse-params first."
             )
-    if (artifact.get("feature_fingerprint_version") != 1
+    if (artifact.get("feature_fingerprint_version") not in (1, 2)
             or not artifact.get("feature_fingerprint")):
         raise SystemExit(
             "The artifact has no supported feature fingerprint for research evaluation. "

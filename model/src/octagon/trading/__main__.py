@@ -56,6 +56,11 @@ def main(argv=None):
                         help="Minimum expected profit per $1 contract after fees (default 0.03)")
     parser.add_argument("--min-price", type=unit_interval, default=defaults.min_price,
                         help="Never pay less than this per contract; longshots lose (default 0.20)")
+    parser.add_argument("--max-inplay-price", type=unit_interval, default=defaults.max_inplay_price,
+                        help="Never pay more than this once a fight has started (default 0.75)")
+    parser.add_argument("--protect-profit-at", type=unit_interval, default=defaults.protect_profit_at,
+                        help="Once finished fights are up this share of the budget, bet smaller "
+                             "and only on bigger edges (default 0.60; 0 turns it off)")
     parser.add_argument("--draw-rate", type=unit_interval, default=defaults.draw_settlement_rate,
                         help="Share of 50-cent draw/no-contest settlements (default 0.018, measured)")
     parser.add_argument("--venue-lag", action="store_true",
@@ -88,7 +93,8 @@ def main(argv=None):
     if args.min_ufc_fights < 0:
         parser.error("--min-ufc-fights must be 0 or more")
     policy = RiskPolicy(min_net_edge=args.min_edge,
-                        min_price=args.min_price,
+                        min_price=args.min_price, max_inplay_price=args.max_inplay_price,
+                        protect_profit_at=args.protect_profit_at,
                         max_bout_fraction=args.max_bout_fraction,
                         kelly_share=args.kelly_share,
                         inplay_reserve=args.inplay_reserve,

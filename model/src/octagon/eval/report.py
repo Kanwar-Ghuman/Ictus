@@ -13,7 +13,7 @@ import pandas as pd
 from octagon.config import load_config
 from octagon.eval import metrics
 from octagon.models import baselines, logistic
-from octagon.models.market import apply_market_layer, resolve_research_weight
+from octagon.models.market import POLICY_VERSION, card_policy
 
 
 def semiannual_windows(start_exclusive: str, end_inclusive: str) -> list[tuple[str, str]]:
@@ -43,12 +43,13 @@ def evaluate_split(df: pd.DataFrame, train_end: str, valid_end: str,
     rows: list[dict] = []
     named_preds: dict[str, tuple[np.ndarray, np.ndarray]] = {}
 
-    def add(name: str, p: np.ndarray, mask: np.ndarray | None = None, note: str = ""):
+    def add(name: str, p: np.ndarray, mask: np.ndarray | None = None, note: str = "",
+            *, published: bool = False):
         m = np.isfinite(p) if mask is None else (mask & np.isfinite(p))
         if m.sum() == 0:
             rows.append({"model": name, "note": "no fights to score" + (f" ({note})" if note else "")})
             return
-        rows.append({"model": name, **metrics.summarize(y[m], p[m]), "note": note})
+        rows.append({"model": name, **metrics.summarize(y[m], p[m], published=published), "note": note})
         named_preds[name] = (y[m], p[m])
 
     for name, fn in baselines.BASELINES.items():
@@ -109,23 +110,26 @@ def evaluate_split(df: pd.DataFrame, train_end: str, valid_end: str,
             stack[ok] = market_stack.predict_stack(a, b, p_mkt[ok], blend_pred[ok])
             add(f"market-aware stack (a={a:.2f}, b={b:.2f})", stack, mask=priced,
                 note="IS the odds + residual skill — never 'beat the odds'")
-            shipped, trapped = apply_market_layer(
-                blend_pred, p_mkt,
-                eval_df["f1_n_fights"].to_numpy(),
-                eval_df["f2_n_fights"].to_numpy(),
-                stack=(a, b),
-                research_weight=resolve_research_weight(artifact, load_config()),
-                career1=eval_df["f1_career_n_fights"].to_numpy()
-                if "f1_career_n_fights" in eval_df.columns else None,
-                career2=eval_df["f2_career_n_fights"].to_numpy()
-                if "f2_career_n_fights" in eval_df.columns else None)
-            n_trap = int(trapped.sum())
-            add("shipped (stack + trap)", shipped,
-                note="predict.py market layer; no YouTube/news. "
-                     f"{n_trap} market-trap abstains")
-            add("shipped (stack + trap, priced subset)", shipped, mask=priced,
-                note="same fights as market row")
-            shipped_pred = shipped
+    if blend_pred is not None:
+        cfg = load_config()
+        mode = (cfg.get("prediction") or {}).get("mode", "market_aware")
+        skill = blend_pred.copy()
+        if artifact.get("debut_stack") is not None and artifact.get("debut_params"):
+            from octagon.models import debut, debut_stack
+            specialist = debut.walk_forward_predict(
+                df, windows, artifact["debut_params"], seed=artifact["seed"],
+                include_raw=artifact.get("include_raw", False),
+                n_seeds=artifact.get("n_seeds", 1)).loc[eval_df.index].to_numpy()
+            mask = np.isfinite(specialist)
+            skill[mask] = debut_stack.predict_stack(*artifact["debut_stack"], skill[mask],
+                                                    specialist[mask])
+        shipped_pred, flagged = card_policy(mode, skill, baselines.market(eval_df),
+                                           eval_df, artifact, cfg)
+        name = f"card policy v{POLICY_VERSION} ({mode})"
+        note = f"{int(flagged.sum())} debut adjustments; historical odds and skill only; ties pick the first listed fighter"
+        add(name, shipped_pred, note=note, published=True)
+        if priced.any():
+            add(name + " (priced subset)", shipped_pred, mask=priced, note=note, published=True)
 
     finish_section = ""
     if artifact_path.exists():
@@ -136,7 +140,7 @@ def evaluate_split(df: pd.DataFrame, train_end: str, valid_end: str,
             weight_round_base=artifact.get("weight_round_base", 0.5),
             weight_method_base=artifact.get("weight_method_base", 0.0),
             include_raw=artifact.get("include_raw", False),
-            p_f1_wins=blend_pred)
+            p_f1_wins=shipped_pred)
 
     reports_dir.mkdir(parents=True, exist_ok=True)
     plot_path = reports_dir / f"reliability_{split}.png"
@@ -155,6 +159,8 @@ def evaluate_split(df: pd.DataFrame, train_end: str, valid_end: str,
         pred_frame["p_blend"] = blend_pred
     if shipped_pred is not None:
         pred_frame["p_shipped"] = shipped_pred
+        pred_frame["policy_version"] = POLICY_VERSION
+        pred_frame["prediction_mode"] = mode
     pred_frame.to_parquet(reports_dir / f"predictions_{split}.parquet", index=False)
 
     final_fit = logistic.fit(df[df["date"] <= lo])

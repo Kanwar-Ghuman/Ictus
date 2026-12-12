@@ -23,7 +23,7 @@ def historical_artifact():
         "params_tuned_through": through,
         "include_raw": False,
         "feature_fingerprint": feature_fingerprint(frame, through, False),
-        "feature_fingerprint_version": 1,
+        "feature_fingerprint_version": 2,
     }
     return frame, artifact
 
@@ -114,7 +114,7 @@ def test_training_refuses_unsafe_reuse_before_fitting_or_overwriting(
     assert artifact_path.read_bytes() == original
 
 
-@pytest.mark.parametrize("version", [None, 0, 2])
+@pytest.mark.parametrize("version", [None, 0, 3])
 def test_unverifiable_feature_provenance_rejected(historical_artifact, version):
     frame, artifact = historical_artifact
     artifact["feature_fingerprint_version"] = version
