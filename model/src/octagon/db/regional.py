@@ -9,6 +9,8 @@ import sqlite3
 from datetime import date, timedelta
 from pathlib import Path
 
+from octagon.db.parsing import canonical_fighter_name
+
 _UFC_ORG = re.compile(r"\bUFC\b", re.IGNORECASE)
 
 # A Sherdog page is only trusted for a fighter with UFC fights in our DB if
@@ -27,8 +29,8 @@ def _ufc_dates(conn: sqlite3.Connection) -> dict[str, set[date]]:
         return out
     for f1, f2, d in rows:
         day = date.fromisoformat(str(d)[:10])
-        out.setdefault(f1, set()).add(day)
-        out.setdefault(f2, set()).add(day)
+        out.setdefault(canonical_fighter_name(f1), set()).add(day)
+        out.setdefault(canonical_fighter_name(f2), set()).add(day)
     return out
 
 
@@ -76,7 +78,9 @@ def load_regional_records(
     """
     conn.row_factory = sqlite3.Row
 
-    sherdog_data = _load_json(sherdog_cache_path)
+    from octagon.scraping.sherdog import load_cache
+
+    sherdog_data = load_cache(sherdog_cache_path)
     wiki_data = _load_json(media_cache_path)
     ufc_dates = _ufc_dates(conn)
 
@@ -84,17 +88,20 @@ def load_regional_records(
     title_count = 0
     rejected = 0
 
+    old_names: dict[str, list[str]] = {}
+    for (name,) in conn.execute("SELECT DISTINCT fighter_name FROM regional_fights WHERE source='sherdog'"):
+        old_names.setdefault(canonical_fighter_name(name), []).append(name)
     for cache_key, record in sherdog_data.items():
         # The cache is keyed by normalize_name() (sorted, folded tokens) —
         # the real display name for this row is record["name"].
-        fighter_name = record.get("name", cache_key)
+        fighter_name = canonical_fighter_name(record.get("name", cache_key))
         # The cache is the source of truth for this fighter, so clear them out
         # first rather than merging into whatever a previous run left behind.
         # A re-scrape is often a *correction* — Sherdog's name search had
         # matched a different Michael Oliveira — and merging would keep the
         # phantom bout alongside the real record instead of replacing it.
-        conn.execute("DELETE FROM regional_fights WHERE fighter_name = ? "
-                     "AND source = ?", (fighter_name, "sherdog"))
+        conn.executemany("DELETE FROM regional_fights WHERE fighter_name = ? AND source='sherdog'",
+                         [(name,) for name in old_names.get(fighter_name, (fighter_name,))])
         if not _is_same_person(record, ufc_dates.get(fighter_name, set())):
             rejected += 1
             continue

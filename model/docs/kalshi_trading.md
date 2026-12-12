@@ -19,8 +19,8 @@ Three commands, from the repository root.
 ./ictus.sh prepare
 ```
 
-It fetches the card and sportsbook odds, the fighters' regional records, and
-the newest fight results, refits both models on them, and builds this
+It fetches the card and sportsbook odds, the fighters' regional records and
+gyms, and the newest fight results, refits both models on them, and builds this
 weekend's predictions. It takes several minutes. Run it after the weigh-ins
 because opponents change until then, and a prediction for a fight that is no
 longer happening is skipped on fight night.
@@ -130,6 +130,7 @@ These apply even when there is an edge (`trading/guards.py`).
 | Rule | What it stops |
 |---|---|
 | Price floor, 20¢ | Longshots. Every contract bought under 20¢ on November 7 lost. |
+| In-fight ceiling, 75¢ | Expensive in-fight buys. At 85¢ a fighter must win 86% of the time to break even, and the knockdown that beats a favourite reaches ESPN's stats late. Over the three real-money nights through November 14, the seven in-fight buys at 75¢ or more lost $16.05 of $18.55, while every other bet made $20.28. Replayed over those nights, the rule blocks only losing buys. |
 | One side per fight | Buying the other fighter once one is held. That only pays the fee and spread twice. |
 | Falling price (in-fight) | Buying a fighter whose price fell 5¢ or more in the last 90 seconds. ESPN's stats trail the broadcast, so the market has seen something the model has not. |
 | Watching period (mid-round) | Buying before the live price has been watched for 15 seconds. |
@@ -174,8 +175,10 @@ are no historical in-play Kalshi prices to test against.
 | Kelly ceiling | A fight never gets more than half its Kelly stake (limit × Kelly fraction ÷ 2). The edge is an estimate, and betting past Kelly loses money even with a good model. Without this the last fights of a card took whatever was left |
 | Per-fight ceiling | 25% of the event limit across all of that fight's bets |
 | In-fight reserve | With in-fight trading on, pre-fight bets use at most 70% |
+| Protecting winnings | Once finished fights are up 60% of the event limit (from ESPN results), the rest of the card bets half size (every per-fight cap halves, so retries cannot creep back) and needs 5¢ of edge instead of 3¢. The dashboard message says when it starts. `--protect-profit-at 0` turns it off. On November 21, 2026 the bot was up $43.60 on $70 by 11:09 AM PT, then lost $17 on later bets; half size from there would have kept about $8.50 more. No other live night reached the mark. It costs a little expected profit if the later edges are real |
 | Minimum edge | 3¢ per $1 contract after the fee Kalshi charges: 7% × price × (1 − price), rounded up to a hundredth of a cent. Budget reservations still round the fee up to a whole cent |
 | Price floor | 20¢ |
+| In-fight ceiling | 75¢ (`--max-inplay-price`) |
 | Maximum spread | 8¢ |
 | Draw or no-contest | 1.8% of fights (70 of 3,941 from 2019 on) settle at 50¢. The edge is reduced for it |
 | Fighter history | At least one UFC fight for both fighters |
@@ -187,7 +190,7 @@ are no historical in-play Kalshi prices to test against.
 | Unconfirmed order | Its money stays reserved and no new order goes out until Kalshi confirms it. The session pauses only when Kalshi's record disagrees with the ledger |
 
 Tuning options on `python -m octagon.trading` (and after the mode on
-`./ictus.sh`): `--min-edge`, `--min-price`, `--max-bout-fraction`,
+`./ictus.sh`): `--min-edge`, `--min-price`, `--max-bout-fraction`, `--protect-profit-at`,
 `--inplay-reserve`, `--min-ufc-fights`, `--draw-rate`, and `--venue-lag`.
 `--venue-lag` adds a stricter pre-fight rule: Kalshi's ask must also sit below
 the sportsbook line by the fee, half the spread, and 2¢. It is off by default.
@@ -242,7 +245,8 @@ agreed with Kalshi's price.
 mode: five fights each, from the hour before the first one through live rounds,
 breaks, and results, with Kalshi prices that wander and sometimes jump mid-round.
 After every decision it checks the promises: never over the limit, never more
-than a fight's share, never a contract under the price floor, never both
+than a fight's share, never a contract under the price floor, never an in-fight buy over
+the ceiling, never both
 fighters, never more buys than allowed in a phase, never a buy into a falling
 price, and a profit tally that adds up once every fight has settled.
 
@@ -344,9 +348,13 @@ State is in `model/trading-state/` (gitignored). One process owns it at a time.
   market. Other fights can be added or dropped.
 - **Journal.** `observations.jsonl` records fight packets, quotes, market
   details, and every decision with its reason. A fight packet is written
-  only when it changes, or once a minute. The file rotates at about 25 MB and
-  seven older files are kept, which holds a whole card. Copy the files out
-  before the next event if you want to keep that night.
+  only when it changes, or once a minute. It grows about 12 MB an hour and
+  rotates at 25 MB with seven older files kept, so it holds several cards.
+  Kalshi's raw price stream is 97% of the traffic and goes to
+  `market_feed.jsonl` instead, with three older files. Until November 20,
+  2026 both shared one file and the stream pushed out everything but the
+  last half hour of November 14. Copy the files out before the next event
+  if you want to keep that night.
 - **Price stream.** The Kalshi websocket feeds the journal and the dashboard's
   status light. Orders are always priced from a fresh REST book, so a dropped
   socket does not block trading.

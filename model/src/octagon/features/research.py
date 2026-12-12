@@ -22,7 +22,8 @@ def primary_style(scores: dict | None) -> str | None:
     if not scores:
         return None
     key = max(scores, key=scores.get)
-    return key if float(scores[key]) >= _STYLE_FLOOR else None
+    unique = list(scores.values()).count(scores[key]) == 1
+    return key if unique and scores[key] >= _STYLE_FLOOR else None
 
 
 def form_snapshot(

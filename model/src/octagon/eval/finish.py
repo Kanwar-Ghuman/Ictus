@@ -67,8 +67,8 @@ def report(df: pd.DataFrame, eval_df: pd.DataFrame, windows: list[tuple[str, str
         "method model on every decisive fight, the round model on finishes "
         "only (a decision has no round to predict). The method model answers "
         "how the winner wins (KO / submission / decision); fight-level "
-        "KO/sub/dec is that split averaged across corners, which is what "
-        "the scorecard grades. The round model answers a conditional "
+        "KO/sub/dec is that split averaged across corners. The scorecard grades "
+        "the method picked for the predicted winner. The round model answers a conditional "
         "question — given that this fighter finished by this method, which "
         "round? — so its opponent is the historical round split for the "
         "same method and the same fight length.",

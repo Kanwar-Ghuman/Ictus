@@ -62,34 +62,49 @@ def local_gateway(url: str) -> str:
     return url
 
 
+class _Rotating:
+    """One JSONL file that rotates at ``max_bytes``, keeping ``keep`` older files."""
+
+    def __init__(self, path: Path, max_bytes: int, keep: int):
+        self.path, self.max_bytes, self.keep = path, max_bytes, keep
+
+    def write(self, encoded: str) -> None:
+        if self.path.exists() and self.path.stat().st_size + len(encoded.encode()) > self.max_bytes:
+            for number in range(self.keep, 0, -1):
+                old = self.path.with_suffix(f".jsonl.{number}")
+                if old.exists():
+                    if number == self.keep:
+                        old.unlink()
+                    else:
+                        old.replace(self.path.with_suffix(f".jsonl.{number + 1}"))
+            self.path.replace(self.path.with_suffix(".jsonl.1"))
+        with self.path.open("a", encoding="utf-8") as stream:
+            stream.write(encoded)
+
+
 class Recorder:
     """Bounded local JSONL journal for later chronological replay (no credentials).
 
-    The live file plus ``keep`` older ones, about 200 MB in all: enough for a
-    whole fight night now that unchanged fight packets are not written.
+    Decisions, orders, quotes and fight packets go to ``observations.jsonl``,
+    about 12 MB an hour, so its 200 MB holds several cards. Kalshi's raw price
+    stream is 97% of the volume (about 6 MB a minute on a busy card) and goes
+    to ``market_feed.jsonl`` instead. When it shared one file it pushed out
+    everything but the last half hour of November 14, 2026.
     """
+    BULK = frozenset({"market_feed"})
+
     def __init__(self, directory: Path, max_bytes: int = 25_000_000, keep: int = 7):
         directory.mkdir(parents=True, exist_ok=True)
-        self.path = directory / "observations.jsonl"
-        self.max_bytes = max_bytes
-        self.keep = keep
+        self.main = _Rotating(directory / "observations.jsonl", max_bytes, keep)
+        self.bulk = _Rotating(directory / "market_feed.jsonl", max_bytes, 3)
+        self.path = self.main.path
         self.lock = threading.Lock()
 
     def __call__(self, kind: str, data):
         row = {"received_at": datetime.now(timezone.utc).isoformat(), "kind": kind, "data": data}
         encoded = json.dumps(row, allow_nan=False, separators=(",", ":")) + "\n"
         with self.lock:
-            if self.path.exists() and self.path.stat().st_size + len(encoded.encode()) > self.max_bytes:
-                for number in range(self.keep, 0, -1):
-                    old = self.path.with_suffix(f".jsonl.{number}")
-                    if old.exists():
-                        if number == self.keep:
-                            old.unlink()
-                        else:
-                            old.replace(self.path.with_suffix(f".jsonl.{number + 1}"))
-                self.path.replace(self.path.with_suffix(".jsonl.1"))
-            with self.path.open("a", encoding="utf-8") as stream:
-                stream.write(encoded)
+            (self.bulk if kind in self.BULK else self.main).write(encoded)
 
 
 @contextmanager
@@ -435,7 +450,8 @@ def run(mode: str, port: int, gateway_url: str, state_dir: Path, market_environm
             if mode == "live":
                 print(f"LIVE MODE: REAL-MONEY orders on production Kalshi, hard cap ${engine.max_budget} per event.")
             if inplay is not None:
-                print("IN-FIGHT: also trades during the fight. No trading edge has been demonstrated.")
+                phases = "mid-round and between rounds" if mode == "paper" else "between rounds"
+                print(f"IN-FIGHT: orders are enabled {phases}. No trading edge has been demonstrated.")
             print("Waiting for an amount on the dashboard. Never expose this port publicly.")
             uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", access_log=False)
         finally:

@@ -16,7 +16,7 @@ MODELS = [
     ("p_lr", "Logistic regression", "Antisymmetric, differential features only."),
     ("p_gbm_cal", "LightGBM (calibrated)", "Seed-ensembled, isotonic-calibrated."),
     ("p_blend", "Skill blend", "Frozen convex mix of logistic and calibrated LightGBM."),
-    ("p_shipped", "Shipped prediction", "Skill blend plus the market layer when odds exist."),
+    ("p_shipped", "Shipped prediction", "Winner probability from the configured card policy."),
 ]
 
 
@@ -164,7 +164,8 @@ def split_metrics(split: str) -> dict:
             continue
         rows.append({"key": column, "model": label, "note": note,
                      "priced_only": bool(column == "p_market"),
-                     **metrics.summarize(y[mask], df[column].to_numpy()[mask])})
+                     **metrics.summarize(y[mask], df[column].to_numpy()[mask],
+                                         published=column == "p_shipped")})
 
     priced = df["p_market"].notna().to_numpy() if "p_market" in df else None
     if priced is not None and priced.any():
@@ -358,16 +359,15 @@ def card_detail(slug: str) -> dict | None:
     frame = pd.read_parquet(path)
     if "bout_order" in frame:
         frame = frame.sort_values("bout_order")
-    columns = finish_round.outcome_columns()
+    from octagon.eval.scorecard import published_pick
 
+    columns = finish_round.outcome_columns()
+    band = config()["abstain"]
     bouts = []
     for _, row in frame.iterrows():
         joint = {c: float(row[c]) for c in columns}
         p = float(row["p_f1_wins"])
-        low, high = config()["abstain"]["low"], config()["abstain"]["high"]
-        pick_corner = "f1" if p >= 0.5 else "f2"
-        called = bool(row.get("call_all", False)) or not (low <= p <= high)
-        selected = finish_round.select_outcome(joint, pick_corner)
+        pick, called, selected = published_pick(row, joint, (band["low"], band["high"]))
         outcome_col = selected["column"]
         bouts.append({
             "f1": row["f1_name"], "f2": row["f2_name"],
@@ -381,7 +381,7 @@ def card_detail(slug: str) -> dict | None:
             "p_f1_wins": p,
             "p_skill": _opt_float(row.get("p_skill")),
             "p_market": _opt_float(row.get("p_market")),
-            "pick": row["f1_name"] if p >= 0.5 else row["f2_name"],
+            "pick": pick,
             "confidence": max(p, 1.0 - p),
             "called": called,
             "prediction_mode": row.get("prediction_mode", "market_aware"),
@@ -394,7 +394,7 @@ def card_detail(slug: str) -> dict | None:
                 "round_probability": selected["round_probability"],
             },
             "statement": (
-                f"{row['f1_name'] if p >= 0.5 else row['f2_name']} "
+                f"{pick} "
                 f"{_outcome_phrase(outcome_col)}"
                 if called else None),
             "context": _bout_context(row),

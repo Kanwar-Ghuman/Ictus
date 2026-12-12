@@ -20,6 +20,7 @@ def test_fingerprint_detects_historical_feature_revision():
     artifact = {
         "through": through,
         "include_raw": False,
+        "feature_fingerprint_version": 2,
         "feature_fingerprint": feature_fingerprint(frame, through, False),
     }
     frame.loc[0, "diff_elo"] += 1.0
@@ -29,3 +30,15 @@ def test_fingerprint_detects_historical_feature_revision():
 
 def test_old_artifact_without_fingerprint_remains_loadable():
     verify_artifact_snapshot(synthetic_features().iloc[:5], {"through": "2021-01-01"})
+
+
+def test_snapshot_uses_source_identity_and_prices():
+    frame = synthetic_features().iloc[:40].copy()
+    frame["fight_uid"] = [f"ufc-{n}" for n in range(len(frame))]
+    frame["f1_odds"] = 2.0
+    through = frame.date.max()
+    before = feature_fingerprint(frame, through, False)
+    frame["fight_id"] += 100
+    assert feature_fingerprint(frame.sample(frac=1, random_state=5), through, False) == before
+    frame.loc[0, "f1_odds"] = 2.5
+    assert feature_fingerprint(frame, through, False) != before

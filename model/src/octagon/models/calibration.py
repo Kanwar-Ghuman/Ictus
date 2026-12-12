@@ -26,3 +26,16 @@ def apply(iso: IsotonicRegression, p: np.ndarray) -> np.ndarray:
     # stay a coin flip. We re-center by symmetrizing the map.
     mirrored = 1.0 - iso.predict(1.0 - np.asarray(p, dtype=float))
     return (calibrated + mirrored) / 2.0
+
+
+def walk_forward(dates, labels, raw, windows):
+    """Calibrate each validation window with earlier out-of-sample fights."""
+    import pandas as pd
+
+    result = pd.Series(np.nan, index=raw.index)
+    for start, end in windows:
+        past = raw.notna() & (dates < start)
+        current = raw.notna() & dates.between(start, end)
+        if labels[past].nunique() == 2 and current.any():
+            result.loc[current] = apply(fit_isotonic(labels[past], raw[past]), raw[current])
+    return result

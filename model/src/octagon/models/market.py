@@ -201,3 +201,25 @@ def apply_market_layer(
             shipped[i] = 0.5
             trapped[i] = True
     return shipped, trapped
+
+
+POLICY_VERSION = 1
+
+
+def card_policy(mode, skill, market, rows, artifact, cfg):
+    """Apply the frozen skill/price rule in either chronological evaluation or serving.
+
+    The mask identifies debut overrides in skill mode and abstentions in market mode.
+    """
+    n1 = rows["f1_n_fights"].to_numpy()
+    n2 = rows["f2_n_fights"].to_numpy()
+    if mode == "skill_only":
+        override = np.array([debut_follows_market(s, m, a, b)
+                             for s, m, a, b in zip(skill, market, n1, n2)], dtype=bool)
+        return np.where(override, market, skill), override
+    if mode != "market_aware":
+        raise ValueError(f"Unknown prediction mode: {mode}")
+    return apply_market_layer(
+        skill, market, n1, n2, stack=artifact.get("market_stack"),
+        research_weight=resolve_research_weight(artifact, cfg),
+        career1=rows.get("f1_career_n_fights"), career2=rows.get("f2_career_n_fights"))
