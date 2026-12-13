@@ -99,3 +99,49 @@ def test_unchanged_feed_publishes_heartbeats():
             assert second["data"] == first["data"]
             assert second["meta"]["seq"] > first["meta"]["seq"]
             assert second["meta"]["captured_at"] >= first["meta"]["captured_at"]
+
+
+class _Fixed:
+    source = "test"
+
+    def __init__(self, snapshot):
+        self.current = snapshot
+
+    def snapshot(self):
+        return self.current
+
+
+def test_missing_espn_time_uses_the_last_change_not_the_poll(monkeypatch):
+    from dataclasses import replace
+    from datetime import datetime, timezone
+
+    moments = iter(["2026-12-12T22:00:00", "2026-12-12T22:05:00", "2026-12-12T22:09:00"])
+
+    class _Clock:
+        @staticmethod
+        def now(tz=None):
+            return datetime.fromisoformat(next(moments)).replace(tzinfo=timezone.utc)
+
+    monkeypatch.setattr(gateway, "datetime", _Clock)
+    snap = _snapshot()
+    assert snap.captured_at is None  # ESPN sent no lastUpdatedAt
+    collector, hub = _Fixed(snap), gateway.Hub()
+
+    first = gateway._collect(collector, hub)
+    assert first["meta"]["espn_updated_at"] == "2026-12-12T22:00:00Z"
+    # Same fights again: a heartbeat must not look like fresh data.
+    again = gateway._collect(collector, hub)
+    assert again["meta"]["espn_updated_at"] == "2026-12-12T22:00:00Z"
+    # The round clock moves, so the data changed.
+    bout = replace(snap.fights[0], clock="3:59")
+    collector.current = replace(snap, fights=(bout,) + snap.fights[1:])
+    moved = gateway._collect(collector, hub)
+    assert moved["meta"]["espn_updated_at"] == "2026-12-12T22:05:00Z"
+
+
+def test_espn_time_is_passed_through_when_present():
+    from dataclasses import replace
+
+    snap = replace(_snapshot(), captured_at="2026-12-05T20:51:53Z")
+    message = gateway._collect(_Fixed(snap), gateway.Hub())
+    assert message["meta"]["espn_updated_at"] == "2026-12-05T20:51:53Z"

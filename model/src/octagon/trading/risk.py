@@ -14,6 +14,10 @@ ONE = Decimal("1")
 CENT = Decimal("0.01")
 FEE_STEP = Decimal("0.0001")
 TAKER_RATE = Decimal("0.07")
+# Kalshi's maker rate on series that charge makers at all: a quarter of the
+# taker rate. Assumed for every series, so a maker edge is never overstated.
+MAKER_RATE = Decimal("0.0175")
+HALF = Decimal("0.5")
 
 
 def decimal(value: object) -> Decimal:
@@ -48,6 +52,19 @@ class RiskPolicy:
     max_book_gap: Decimal = Decimal("0.08")
     # Minimum expected profit per $1 contract after the reserved taker fee.
     min_net_edge: Decimal = Decimal("0.03")
+    # A side priced under 50 cents needs this much instead. On 1,032 fights
+    # from 2024-2026, buying every underdog at the fair closing price plus the
+    # taker fee returned -12.8% and every favourite +0.8%; favourites won 2-5
+    # points more often than their price in every bucket. The December 5 loss
+    # was in-fight underdog buys.
+    underdog_min_edge: Decimal = Decimal("0.05")
+    # Before a fight, when buying at the ask does not clear the edge, post a
+    # bid one cent above the best bid (post-only, so it never crosses) and
+    # leave it this long. A resting bid pays the maker fee, a quarter of the
+    # taker fee, and no spread. It is pulled when the fight starts or the edge
+    # at its price is gone. Never in-fight and never in paper mode.
+    maker_orders: bool = True
+    maker_rest_seconds: float = 45.0
     # Never pay less than this for a contract. On 697 priced validation fights
     # the model's longshot buys under 20 cents returned -52%, and a one-cent fee
     # is a fifth of a five-cent contract.
@@ -129,6 +146,14 @@ class Candidate:
     reserved_cost: Decimal
     estimated_cost: Decimal
     net_edge: Decimal
+    maker: bool = False
+
+
+def required_edge(price: Decimal, policy: RiskPolicy) -> Decimal:
+    """The edge a buy at ``price`` must clear: more for an underdog."""
+    if price < HALF:
+        return max(policy.min_net_edge, policy.underdog_min_edge)
+    return policy.min_net_edge
 
 
 def taker_fee(price: Decimal, count: int, multiplier: Decimal) -> Decimal:
@@ -155,15 +180,24 @@ def charged_fee(price: Decimal, count: int | Decimal, multiplier: Decimal) -> De
     )
 
 
+def maker_fee(price: Decimal, count: int | Decimal, multiplier: Decimal) -> Decimal:
+    """The fee a resting order pays when it fills, rounded like ``charged_fee``."""
+    return (MAKER_RATE * multiplier * count * price * (ONE - price)).quantize(
+        FEE_STEP, rounding=ROUND_CEILING
+    )
+
+
 def edge_of(probability: Decimal, price: Decimal, fee_multiplier: Decimal,
-            policy: RiskPolicy) -> tuple[Decimal, Decimal, Decimal]:
+            policy: RiskPolicy, *, maker: bool = False) -> tuple[Decimal, Decimal, Decimal]:
     """(dollars to reserve per contract, net edge, Kelly fraction) for buying at price.
 
-    The reservation uses the whole-cent fee so the budget can never be
-    overrun. The edge and Kelly use the fee Kalshi actually charges.
+    The reservation uses the whole-cent taker fee so the budget can never be
+    overrun, even for a resting order. The edge and Kelly use the fee Kalshi
+    actually charges: the taker fee, or the maker fee for a resting order.
     """
     unit_cost = price + taker_fee(price, 1, fee_multiplier)
-    true_cost = price + charged_fee(price, 1, fee_multiplier)
+    fee = maker_fee if maker else charged_fee
+    true_cost = price + fee(price, 1, fee_multiplier)
     belief = min(ONE, max(ZERO, probability - policy.probability_haircut))
     payout = contract_payout(belief, policy.draw_settlement_rate)
     edge = max(ZERO, payout) - true_cost
@@ -225,8 +259,13 @@ def size_candidate(
     allowance: Decimal,
     fee_multiplier: Decimal,
     policy: RiskPolicy,
+    maker: bool = False,
 ) -> Candidate | None:
-    """Buy only at displayed executable depth, within the dollar allowance."""
+    """Buy only at displayed executable depth, within the dollar allowance.
+
+    A resting (maker) order has no displayed depth to respect; pass
+    ``policy.max_contracts`` as ``depth``.
+    """
     values = (probability, price, depth, spread, allowance, fee_multiplier)
     if any(not v.is_finite() for v in values):
         return None
@@ -236,8 +275,8 @@ def size_candidate(
         return None
     if not ZERO <= spread <= policy.max_spread:
         return None
-    unit_cost, edge, _ = edge_of(probability, price, fee_multiplier, policy)
-    if unit_cost >= ONE or edge < policy.min_net_edge:
+    unit_cost, edge, _ = edge_of(probability, price, fee_multiplier, policy, maker=maker)
+    if unit_cost >= ONE or edge < required_edge(price, policy):
         return None
     count = min(
         policy.max_contracts,
@@ -246,7 +285,8 @@ def size_candidate(
     )
     if count < 1:
         return None
+    fee = maker_fee if maker else charged_fee
     return Candidate(
         side, probability, price, count, unit_cost * count,
-        price * count + charged_fee(price, count, fee_multiplier), edge,
+        price * count + fee(price, count, fee_multiplier), edge, maker,
     )

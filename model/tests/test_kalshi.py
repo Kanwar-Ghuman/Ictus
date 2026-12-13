@@ -3,6 +3,8 @@
 import base64
 from decimal import Decimal
 
+import time
+
 import pytest
 import requests
 
@@ -356,3 +358,25 @@ def test_subscription_requests_realtime_fixed_point_books():
         "channels": ["orderbook_delta"], "market_tickers": ["A", "B"], "update_interval_ms": 0,
         "use_yes_price": False,
     }
+
+
+def test_resting_order_is_post_only_and_expires(monkeypatch):
+    client, session = client_with_responses(
+        monkeypatch, Response({"order_id": "exchange-id", "client_order_id": "intent-id"}, 201)
+    )
+    expires = int(time.time()) + 45
+    client.create_resting_order("FIGHT", "no", Decimal("0.44"), 2, "intent-id", expires)
+    body = session.calls[0][2]["json"]
+    assert body["time_in_force"] == "good_till_canceled"
+    assert body["post_only"] is True
+    assert body["expiration_time"] == expires
+    assert body["side"] == "ask" and body["price"] == "0.5600"
+
+
+@pytest.mark.parametrize("offset", [-5, 7200])
+def test_resting_order_expiry_must_be_soon_and_in_the_future(monkeypatch, offset):
+    client, session = client_with_responses(monkeypatch)
+    with pytest.raises(ValueError):
+        client.create_resting_order("FIGHT", "yes", Decimal("0.5"), 1, "intent",
+                                    int(time.time()) + offset)
+    assert not session.calls

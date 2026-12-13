@@ -14,6 +14,9 @@ const REASONS: Array<[RegExp, Rewrite]> = [
   [/^Staying off (.+?);/, (m) => `Skipping ${m[1]} — being controlled with no way to finish`],
   [/No sportsbook line/i, "No sportsbook odds for this fight yet — no bet before it starts"],
   [/budget share is used/i, "Bet placed — this fight's share of the budget is in"],
+  [/^Bid (\d+)¢ for \d+ posted/, (m) => `Bid ${m[1]}¢ posted — waiting for someone to sell at that price`],
+  [/^Bid (\d+)¢ on (.+?) is resting/, (m) => `Bid ${m[1]}¢ on ${m[2]} — waiting for a seller`],
+  [/^Pulled the (\d+)¢ bid on (.+?):/, (m) => `Pulled the ${m[1]}¢ bid on ${m[2]} — price no longer good enough`],
   [/Waiting \d+s before trying again/i, "Order didn't fully fill — trying again shortly"],
   [/Already tried \d+ times/i, "Done trying on this fight"],
   [/Spread \d+¢ too wide/i, "Waiting — Kalshi's buy/sell gap is too wide"],
@@ -48,6 +51,7 @@ const ORDER_STATUS: Record<string, string> = {
   rejected: "Rejected",
   canceled: "Cancelled",
   unknown: "Checking…",
+  resting: "Bid waiting",
   pending: "Sending…",
 };
 

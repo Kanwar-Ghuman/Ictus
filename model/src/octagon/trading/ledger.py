@@ -221,8 +221,10 @@ class Ledger:
                               "WHERE session_id=?", (session_id,)).fetchone()[0]
             if used + amount > budget:
                 raise ValueError("Event budget exhausted")
-            if db.execute("SELECT 1 FROM orders WHERE session_id=? AND reserved>0 LIMIT 1",
-                          (session_id,)).fetchone():
+            # A bid Kalshi has confirmed is resting is not in doubt; its money
+            # stays reserved above, and only orders in doubt block the next one.
+            if db.execute("SELECT 1 FROM orders WHERE session_id=? AND reserved>0 "
+                          "AND status!='resting' LIMIT 1", (session_id,)).fetchone():
                 raise ValueError("Another order needs reconciliation before spending more")
             if db.execute("SELECT 1 FROM blocked_bouts WHERE session_id=? AND bout_id=?",
                           (session_id, bout_id.split(":")[0])).fetchone():
@@ -245,13 +247,19 @@ class Ledger:
                        "COALESCE(?,exchange_order_id) WHERE id=? AND reserved>0",
                        (exchange_order_id, client_id))
 
+    def mark_resting(self, client_id: str, exchange_order_id: str):
+        """Kalshi has the order on its book: known, unfilled so far, still reserved."""
+        with self.connection() as db:
+            db.execute("UPDATE orders SET status='resting',exchange_order_id=? "
+                       "WHERE id=? AND reserved>0", (exchange_order_id, client_id))
+
     def finish(self, client_id: str, spent: Decimal, filled_count: Decimal, status: str,
                exchange_order_id: str | None = None):
         amount = units(spent)
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM orders WHERE id=?", (client_id,)).fetchone()
-            if not row or row["status"] not in {"pending", "unknown"}:
+            if not row or row["status"] not in {"pending", "unknown", "resting"}:
                 raise ValueError("Order is not awaiting reconciliation")
             if not decimal(filled_count).is_finite() or not 0 <= filled_count <= row["count"]:
                 raise ValueError("Invalid reconciled fill count")

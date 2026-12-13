@@ -46,7 +46,7 @@ export function ModelPicks({ fights, note }: { fights: PlanFight[]; note?: strin
           </div>
         </div>
         <p className="note">
-          {note ?? "These are the model's predictions on their own. The bot bets a different number, the sportsbook odds nudged by the model, shown under Betting."}
+          {note ?? "Picks start from the sportsbook odds and the model moves them. A fight with no odds yet is the model on its own. The bot's live numbers are under Betting."}
         </p>
       </div>
     </section>

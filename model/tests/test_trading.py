@@ -2,6 +2,8 @@
 
 import copy
 import threading
+import time
+from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal as D
@@ -12,7 +14,9 @@ from fastapi.testclient import TestClient
 from octagon.trading.engine import TradingEngine, rest_quotes
 from octagon.trading.kalshi import KalshiTransportError
 from octagon.trading.ledger import Ledger
-from octagon.trading.risk import RiskPolicy, bout_allowance, money, size_candidate
+from octagon.trading.risk import (
+    RiskPolicy, bout_allowance, money, required_edge, size_candidate,
+)
 from octagon.trading.service import Recorder, create_app, local_gateway, process_lease
 from octagon.trading.signal import moneyline_probability, pure_stack
 
@@ -64,6 +68,8 @@ class Exchange:
         self.status = "active"
         self.fee_type = "quadratic"
         self.partial_count = None
+        self.resting = []
+        self.canceled = []
 
     def get_market(self, ticker):
         index = int(ticker.split("-")[-1])
@@ -116,6 +122,23 @@ class Exchange:
         }]
         self.positions.append({"ticker": ticker, "position_fp": str(quantity if side == "yes" else -quantity)})
         return {"order_id": client_order_id, "client_order_id": client_order_id}
+
+    def create_resting_order(self, ticker, side, price, count, client_order_id, expiration_time):
+        self.resting.append((client_order_id, price, count, expiration_time))
+        self.orders[client_order_id] = {
+            "order_id": client_order_id, "client_order_id": client_order_id,
+            "ticker": ticker, "outcome_side": side, "book_side": "bid" if side == "yes" else "ask",
+            "status": "resting", "fill_count_fp": "0.00", "remaining_count_fp": f"{count}.00",
+            "initial_count_fp": str(count),
+        }
+        self.fills[client_order_id] = []
+        return {"order_id": client_order_id, "client_order_id": client_order_id}
+
+    def cancel_order(self, order_id, *, ticker):
+        self.canceled.append(order_id)
+        # A pulled bid keeps showing what was left; the engine must still book it.
+        self.orders[order_id]["status"] = "canceled"
+        return {"order_id": order_id, "reduced_by": self.orders[order_id]["remaining_count_fp"]}
 
     def get_order(self, order_id):
         return self.orders[order_id]
@@ -872,7 +895,8 @@ def test_a_longshot_under_the_price_floor_is_never_bought(tmp_path):
     exchange = Exchange()
     engine = TradingEngine(Ledger(tmp_path / "floor.db"), exchange)
     dog = card()
-    dog["bouts"][0].update(p_skill=0.3, p_market=0.3)
+    # 0.35 stacks to about 31%: past the 5-cent underdog bar at 20 cents.
+    dog["bouts"][0].update(p_skill=0.35, p_market=0.35)
     engine.configure(request(), dog)
     cheap(exchange, "0.1500", "0.1400")
     engine.update_feed(feed())
@@ -1136,3 +1160,123 @@ def test_protecting_winnings_raises_the_edge_bar(tmp_path):
     assert _second_fight(careful) == 0
     reason = next(d for d in careful.status()["decisions"] if d["ticker"] == "WIN-1")["reason"]
     assert "needs 5¢" in reason
+
+
+def test_an_underdog_needs_five_cents_and_a_favourite_three():
+    policy = RiskPolicy()
+    # About 4 cents of edge either way after the taker fee.
+    assert candidate(probability=D("0.36"), price=D("0.30")) is None
+    assert candidate(probability=D("0.66"), price=D("0.60")) is not None
+    assert candidate(probability=D("0.38"), price=D("0.30")) is not None
+    assert required_edge(D("0.49"), policy) == D("0.05")
+    assert required_edge(D("0.50"), policy) == D("0.03")
+
+
+def test_a_resting_bid_pays_the_maker_fee_and_reserves_the_taker_fee():
+    taker = candidate(probability=D("0.62"), price=D("0.56"))
+    maker = candidate(probability=D("0.62"), price=D("0.56"), maker=True)
+    assert maker.maker and not taker.maker
+    assert maker.net_edge > taker.net_edge
+    assert maker.reserved_cost == taker.reserved_cost
+    assert maker.estimated_cost < taker.estimated_cost
+
+
+def wide_book(exchange, yes_bid="0.5500", yes_ask="0.6000"):
+    exchange.get_orderbook = lambda ticker: {"orderbook_fp": {
+        "yes_dollars": [[yes_bid, "100.00"]],
+        "no_dollars": [[f"{1 - float(yes_ask):.4f}", "100.00"]]}}
+
+
+def resting_engine(tmp_path, *, two=False, mode="demo"):
+    exchange = Exchange()
+    wide_book(exchange)
+    engine = TradingEngine(Ledger(tmp_path / "rest.db"), exchange, mode=mode)
+    engine.sleep = lambda seconds: None
+    near = card()
+    for bout in near["bouts"]:
+        # Stacks to about 61%: short of 3 cents at the 60-cent ask after the
+        # taker fee, past it at a 56-cent bid with the maker fee.
+        bout.update(p_skill=0.59, p_market=0.59)
+    engine.configure(request(two=two), near)
+    engine.update_feed(feed())
+    engine.start()
+    return engine, exchange
+
+
+def test_a_thin_edge_rests_a_bid_instead_of_crossing(tmp_path):
+    engine, exchange = resting_engine(tmp_path)
+    engine.tick()
+    [order] = engine.status()["orders"]
+    assert order["status"] == "resting" and order["price"] == "0.5600"
+    assert not exchange.sent and len(exchange.resting) == 1
+    assert 0 < exchange.resting[0][3] - time.time() <= RiskPolicy().maker_rest_seconds
+    assert "posted" in engine.status()["decisions"][0]["reason"]
+    engine.update_feed(feed())
+    engine.tick()
+    assert len(exchange.resting) == 1  # managed, not re-bid
+    assert "resting" in engine.status()["decisions"][0]["reason"]
+
+
+def test_a_resting_bid_does_not_hold_up_other_fights(tmp_path):
+    engine, exchange = resting_engine(tmp_path, two=True)
+    engine.tick()
+    engine.update_feed(feed())
+    engine.tick()
+    assert [o["status"] for o in engine.status()["orders"]] == ["resting", "resting"]
+    assert len(exchange.resting) == 2
+
+
+def test_a_resting_bid_that_fills_is_booked(tmp_path):
+    engine, exchange = resting_engine(tmp_path)
+    engine.tick()
+    client_id, price, count, _ = exchange.resting[0]
+    exchange.orders[client_id].update(status="executed", fill_count_fp=f"{count}.00",
+                                      remaining_count_fp="0.00")
+    exchange.fills[client_id] = [{
+        "fill_id": "f1", "order_id": client_id, "ticker": "WIN-0", "outcome_side": "yes",
+        "book_side": "bid", "count_fp": f"{count}.00", "yes_price_dollars": str(price),
+        "fee_cost": "0.01"}]
+    engine.update_feed(feed())
+    engine.tick()
+    [order] = engine.status()["orders"]
+    assert order["status"] == "demo_filled" and order["reserved"] == 0
+    assert D(order["filled_count"]) == count
+
+
+def test_a_resting_bid_is_pulled_when_the_fight_starts(tmp_path):
+    engine, exchange = resting_engine(tmp_path)
+    engine.tick()
+    started = feed()
+    started["data"][0]["status"] = "in_progress"
+    engine.update_feed(started)
+    engine.tick()
+    assert exchange.canceled == [exchange.resting[0][0]]
+    [order] = engine.status()["orders"]
+    assert order["status"] == "unfilled" and order["reserved"] == 0
+
+
+def test_a_resting_bid_is_pulled_when_its_time_is_up(tmp_path):
+    engine, exchange = resting_engine(tmp_path)
+    engine.tick()
+    engine.policy = replace(engine.policy, maker_rest_seconds=-10.0)
+    engine.update_feed(feed())
+    engine.tick()
+    assert exchange.canceled
+    assert engine.status()["orders"][0]["status"] == "unfilled"
+
+
+def test_a_resting_bid_is_pulled_when_the_edge_is_gone(tmp_path):
+    engine, exchange = resting_engine(tmp_path)
+    engine.tick()
+    # The sportsbook moves to 50-50: no edge left at 56 cents.
+    engine.update_feed(with_odds(feed(), "+100", "-100"))
+    engine.tick()
+    assert exchange.canceled
+    assert "Pulled" in engine.status()["decisions"][0]["reason"]
+
+
+def test_paper_mode_never_rests_a_bid(tmp_path):
+    engine, exchange = resting_engine(tmp_path, mode="paper")
+    engine.tick()
+    assert not engine.status()["orders"] and not exchange.resting
+    assert "No edge" in engine.status()["decisions"][0]["reason"]

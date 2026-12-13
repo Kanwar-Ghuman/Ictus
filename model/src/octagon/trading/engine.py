@@ -38,7 +38,8 @@ from octagon.trading.ledger import Ledger
 from octagon.trading.names import identifies, orient, rules_name_fight
 from octagon.trading.pnl import bout_result, card_winner, corner_names, session_results
 from octagon.trading.risk import (
-    RiskPolicy, bout_allowance, decimal, edge_of, money, size_candidate, taker_fee,
+    CENT, RiskPolicy, bout_allowance, decimal, edge_of, money, required_edge, size_candidate,
+    taker_fee,
 )
 from octagon.trading.signal import lag_block_reason, moneyline_probability, order_probability
 
@@ -767,6 +768,7 @@ class TradingEngine:
                 return
             orders = self.ledger.orders(self.session_id)
             if any(o["reserved"] for o in orders):
+                # Also manages resting bids: pulls stale ones, books their fills.
                 if self._confirm_open_orders() or not self.running.is_set():
                     if self.running.is_set():
                         self.message = ("Confirming the last order with Kalshi. "
@@ -814,6 +816,9 @@ class TradingEngine:
                         p_f1, source = pick
                         decision.update(phase="pre-fight", line=source, p_f1=float(p_f1),
                                         event_id=self.config["espn_event_id"])
+                        resting = self._resting_order(orders, mapping)
+                        if resting is not None:
+                            raise ValueError(self._tend_resting(resting, mapping, p_f1))
                         family, attempt = self._next_attempt(
                             orders, mapping["bout_id"], kind="prefight", label="before the fight")
                     market, multiplier = self._market_context(mapping)
@@ -871,12 +876,18 @@ class TradingEngine:
                         self.ledger.finish(client_id, candidate.estimated_cost,
                                            Decimal(candidate.count), "paper_filled")
                         decision.update(action="paper", reason="Simulated fill; no exchange order sent")
+                    elif candidate.maker:
+                        self._submit_resting(client_id, mapping, candidate)
+                        decision.update(action=self.mode, resting=True,
+                                        reason=(f"Bid {candidate.price * 100:.0f}¢ for "
+                                                f"{candidate.count} posted; it waits up to "
+                                                f"{self.policy.maker_rest_seconds:.0f}s for a seller"))
                     else:
                         self._submit_demo(client_id, mapping, candidate)
                         decision.update(action=self.mode,
                                         reason=f"{self.mode.title()} order submitted; inspect its ledger status")
                     orders = self.ledger.orders(self.session_id)
-                    if any(o["reserved"] for o in orders):
+                    if any(o["reserved"] and o["status"] != "resting" for o in orders):
                         self.message = ("Confirming the last order with Kalshi. "
                                         "No new order until it clears.")
                         break
@@ -985,8 +996,8 @@ class TradingEngine:
             allowance = bout_allowance(kelly=kelly, policy=policy, unit_cost=unit_cost,
                                        stake_share=stake_share, **room)
             if best is None or edge > best[1]:
-                best = (side, edge, probability, unit_cost, allowance)
-            if edge < policy.min_net_edge:
+                best = (side, edge, probability, unit_cost, allowance, price)
+            if edge < required_edge(price, policy):
                 continue
             # The two asks sum to at least $1, so at most one side has an edge.
             refusal = self._guard(mapping, side, probability, price, spread, multiplier,
@@ -1000,7 +1011,113 @@ class TradingEngine:
             )
             if candidate:
                 return candidate
+        if not in_fight and self._may_rest(mapping):
+            candidate = self._resting_candidate(mapping, orders, quotes, spread, p_yes,
+                                                multiplier, room, owned, policy, stake_share)
+            if candidate:
+                return candidate
         raise ValueError(refusal or self._no_trade_reason(mapping, spread, *best, policy=policy))
+
+    def _may_rest(self, mapping: dict) -> bool:
+        """Resting bids: live or demo, before the fight, with the rule on."""
+        return (self.policy.maker_orders and self.mode != "paper"
+                and hasattr(self.client, "create_resting_order")
+                and self._bout_status(mapping["bout_id"]) in (None, "scheduled"))
+
+    def _resting_candidate(self, mapping: dict, orders: list[dict], quotes: dict,
+                           spread: Decimal, p_yes: Decimal, multiplier: Decimal, room: dict,
+                           owned: str | None, policy: RiskPolicy, stake_share: Decimal):
+        """A post-only bid one cent above the best bid that clears the edge at the maker fee."""
+        for side, probability in (("yes", p_yes), ("no", 1 - p_yes)):
+            ask = quotes[side][0]
+            bid = 1 - quotes[OTHER_SIDE[side]][0]
+            price = bid + CENT if bid + CENT < ask else bid
+            if not 0 < price < ask:
+                continue
+            unit_cost, edge, kelly = edge_of(probability, price, multiplier, self.policy,
+                                             maker=True)
+            if edge < required_edge(price, policy):
+                continue
+            if self._guard(mapping, side, probability, price, spread, multiplier, owned,
+                           in_fight=False, mid_round=False):
+                continue
+            allowance = bout_allowance(kelly=kelly, policy=policy, unit_cost=unit_cost,
+                                       stake_share=stake_share, **room)
+            candidate = size_candidate(
+                side=side, probability=probability, price=price,
+                depth=Decimal(policy.max_contracts), spread=spread, allowance=allowance,
+                fee_multiplier=multiplier, policy=policy, maker=True,
+            )
+            if candidate:
+                return candidate
+        return None
+
+    def _resting_order(self, orders: list[dict], mapping: dict) -> dict | None:
+        return next((o for o in orders if o["status"] == "resting" and o["reserved"]
+                     and o["bout_id"].split(":")[0] == mapping["bout_id"]), None)
+
+    def _tend_resting(self, order: dict, mapping: dict, p_f1: Decimal) -> str:
+        """Keep a resting bid only while its edge lasts; say what it is doing."""
+        price = decimal(order["price"])
+        side_is_f1 = (order["side"] == "yes") == (mapping["yes_fighter"] == mapping["f1"])
+        probability = p_f1 if side_is_f1 else 1 - p_f1
+        _, multiplier = self._market_context(mapping)
+        _, edge, _ = edge_of(probability, price, multiplier, self.policy, maker=True)
+        policy = self.policy
+        if self.protected is not None:
+            policy = replace(policy, min_net_edge=max(policy.min_net_edge,
+                                                      policy.protected_min_edge))
+        name = self._side_name(mapping, order["side"])
+        if edge < required_edge(price, policy):
+            self._cancel_resting(order, "edge gone")
+            return (f"Pulled the {price * 100:.0f}¢ bid on {name}: edge now "
+                    f"{edge * 100:+.1f}¢")
+        return (f"Bid {price * 100:.0f}¢ on {name} is resting "
+                f"(edge {edge * 100:+.1f}¢); waiting for a seller")
+
+    def _rest_expired(self, order: dict) -> bool:
+        placed = datetime.fromisoformat(order["created_at"]).replace(tzinfo=timezone.utc)
+        return time.time() - placed.timestamp() > self.policy.maker_rest_seconds + 5
+
+    def _cancel_resting(self, order: dict, why: str):
+        """Ask Kalshi to pull a resting bid; its fills are booked on reconcile."""
+        try:
+            self.client.cancel_order(order["exchange_order_id"], ticker=order["ticker"])
+            self.record("resting_canceled", {"id": order["id"], "why": why})
+        except KalshiTransportError:
+            pass  # Kalshi's own expiry still ends it; reconcile books the result.
+        try:
+            self._reconcile_one(order)
+        except KalshiTransportError:
+            pass
+
+    def _submit_resting(self, client_id: str, mapping: dict, candidate):
+        """Post the bid. A post-only cross or other definite refusal costs nothing."""
+        expires = int(time.time() + self.policy.maker_rest_seconds)
+        try:
+            result = self.client.create_resting_order(
+                mapping["ticker"], candidate.side, candidate.price, candidate.count,
+                client_id, expires)
+        except KalshiTransportError as exc:
+            if not exc.ambiguous and exc.status_code in {400, 401, 403, 404, 422, 429}:
+                self.ledger.finish(client_id, Decimal(0), Decimal(0), "rejected")
+                self.message = self._running_message()
+            else:
+                self.ledger.mark_unknown(client_id)
+                self.message = ("Confirming the last order with Kalshi. "
+                                "No new order until it clears.")
+            return
+        except Exception:
+            self.ledger.mark_unknown(client_id)
+            self.message = ("Confirming the last order with Kalshi. "
+                            "No new order until it clears.")
+            return
+        self.ledger.mark_resting(client_id, result.get("order_id"))
+        local = next(o for o in self.ledger.orders(self.session_id) if o["id"] == client_id)
+        try:
+            self._reconcile_one(local)  # filled at once, or already gone
+        except KalshiTransportError:
+            pass
 
     def _guard(self, mapping: dict, side: str, probability: Decimal, price: Decimal,
                spread: Decimal, multiplier: Decimal, owned: str | None, *,
@@ -1054,14 +1171,16 @@ class TradingEngine:
 
     def _no_trade_reason(self, mapping: dict, spread: Decimal, side: str, edge: Decimal,
                          probability: Decimal, unit_cost: Decimal, allowance: Decimal,
-                         *, policy: RiskPolicy | None = None) -> str:
+                         price: Decimal, *, policy: RiskPolicy | None = None) -> str:
         policy = policy or self.policy
         yes, f1, f2 = mapping["yes_fighter"], mapping["f1"], mapping["f2"]
         name = yes if side == "yes" else (f2 if yes == f1 else f1)
         view = (f"model {probability:.0%} on {name} vs {unit_cost * 100:.0f}¢ all-in, "
                 f"edge {edge * 100:+.1f}¢")
-        if edge < policy.min_net_edge:
-            return f"No edge: {view} (needs {policy.min_net_edge * 100:.0f}¢)"
+        needed = required_edge(price, policy)
+        if edge < needed:
+            dog = " as the underdog" if needed > policy.min_net_edge else ""
+            return f"No edge: {view} (needs {needed * 100:.0f}¢{dog})"
         if spread > policy.max_spread:
             return f"Spread {spread * 100:.0f}¢ too wide; {view}"
         if allowance < unit_cost:
@@ -1102,13 +1221,26 @@ class TradingEngine:
                             "No new order until it clears.")
 
     def _confirm_open_orders(self) -> bool:
-        """Read reserved orders again. True when one is still reserved."""
+        """Read reserved orders again. True when one is still in doubt.
+
+        A resting bid is not in doubt. It is pulled once its time is up or its
+        fight is no longer scheduled; otherwise its fills are booked as they come.
+        """
         if not self.session_id:
             return False
         for order in self.ledger.orders(self.session_id):
             if not order["reserved"] or self.mode == "paper":
                 continue
             try:
+                if order["status"] == "resting":
+                    status = self._bout_status(order["bout_id"].split(":")[0])
+                    if status not in (None, "scheduled"):
+                        self._cancel_resting(order, "fight started")
+                    elif self._rest_expired(order):
+                        self._cancel_resting(order, "time up")
+                    else:
+                        self._reconcile_one(order)
+                    continue
                 self._reconcile_one(order)
             except KalshiTransportError:
                 return True
@@ -1118,7 +1250,8 @@ class TradingEngine:
                 return True
             except Exception:
                 return True
-        return any(o["reserved"] for o in self.ledger.orders(self.session_id))
+        return any(o["reserved"] and o["status"] != "resting"
+                   for o in self.ledger.orders(self.session_id))
 
     def _reconcile_one(self, local: dict) -> bool:
         if local["exchange_order_id"]:
@@ -1134,7 +1267,9 @@ class TradingEngine:
             return False
         filled = decimal(order.get("fill_count_fp"))
         remaining = decimal(order.get("remaining_count_fp"))
-        if remaining != 0:
+        # A canceled order (an IOC's unfilled part, or a resting bid pulled or
+        # expired) can fill no further, whatever count it shows as remaining.
+        if remaining != 0 and order.get("status") != "canceled":
             return False
         if decimal(order.get("initial_count_fp")) != local["count"]:
             raise ValueError("Exchange order size mismatch")

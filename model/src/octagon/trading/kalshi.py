@@ -340,6 +340,36 @@ class KalshiClient:
         1-q. The caller must reserve count*price plus fees BEFORE this method,
         and reconcile actual fills afterwards. No server buy_max_cost is used.
         """
+        body = self._order_body(ticker, side, price, count, client_order_id)
+        body.update(time_in_force="immediate_or_cancel", post_only=False)
+        return self._submit(body, client_order_id)
+
+    def create_resting_order(
+        self,
+        ticker: str,
+        side: str,
+        price: Decimal,
+        count: int,
+        client_order_id: str,
+        expiration_time: int,
+    ) -> dict:
+        """Post a buy that rests on the book until ``expiration_time`` (Unix seconds).
+
+        Post-only: Kalshi rejects it rather than letting it cross, so it can
+        only ever fill as a maker at ``price`` or better. Same reservation and
+        reconciliation rules as ``create_ioc_order``.
+        """
+        if isinstance(expiration_time, bool) or not isinstance(expiration_time, int):
+            raise ValueError("Expiration must be whole Unix seconds")
+        if not 0 < expiration_time - time.time() <= 3600:
+            raise ValueError("Expiration must be within the next hour")
+        body = self._order_body(ticker, side, price, count, client_order_id)
+        body.update(time_in_force="good_till_canceled", post_only=True,
+                    expiration_time=expiration_time)
+        return self._submit(body, client_order_id)
+
+    def _order_body(self, ticker: str, side: str, price: Decimal, count: int,
+                    client_order_id: str) -> dict:
         if self.environment == "production" and not self.live_enabled:
             raise KalshiError("Production order submission is disabled for this client")
         if side not in {"yes", "no"}:
@@ -350,19 +380,19 @@ class KalshiClient:
         if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
             raise ValueError("Order count must be a positive whole number")
         yes_price = price if side == "yes" else ONE - price
-        body = {
+        return {
             "ticker": _identifier(ticker),
             "client_order_id": _identifier(client_order_id),
             "side": "bid" if side == "yes" else "ask",
             "count": f"{count}.00",
             "price": format(yes_price, ".4f"),
-            "time_in_force": "immediate_or_cancel",
             "self_trade_prevention_type": "taker_at_cross",
-            "post_only": False,
             "cancel_order_on_pause": True,
             "subaccount": self.subaccount,
             "exchange_index": -1,
         }
+
+    def _submit(self, body: dict, client_order_id: str) -> dict:
         data = self._request("POST", "/portfolio/events/orders", authenticated=True, body=body)
         if not isinstance(data.get("order_id"), str) or not data["order_id"]:
             raise KalshiTransportError("Kalshi order acknowledgement is incomplete", ambiguous=True)

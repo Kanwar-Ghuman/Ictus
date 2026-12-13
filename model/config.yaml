@@ -41,13 +41,18 @@ model:
   include_raw: true   # f1_/f2_ levels beside diffs (matchup interactions)
   # Current gym membership has no historical effective dates.
   camp_features: false
-  # Log-odds mix of market stack vs skill on priced fights. 0 = market only.
-  # 0.55 gives veterans (8+ UFC bouts each) a majority-skill vote. Debuts stay 0.
-  research_weight: 0.55
+  # Log-odds mix of the market stack back toward skill on priced fights.
+  # 0 = the stack alone. On 1,031 fights from 2024–2026 scored against ESPN
+  # closing lines, 0.55 made the stack worse than the market (log loss 0.5942
+  # vs 0.5922) and 0 made it better (0.5908). Frozen into the artifact at train.
+  research_weight: 0.0
 
-# Skill is the default. Qualifying debut disagreements use the frozen market price.
+# Picks are the market stack, sigmoid(a·logit(market) + b·logit(skill)), when a
+# line exists, and skill alone when none does. Same 2024–2026 fights: skill
+# alone picked 64.6% of winners, the stack 69.7%. 2026 live cards (167 priced
+# fights): skill 62.9%, stack 70.1%. The bot reads p_skill and is unaffected.
 prediction:
-  mode: skill_only
+  mode: market_aware
   call_all: true
 
 elo:

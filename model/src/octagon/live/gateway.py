@@ -10,12 +10,14 @@ import argparse
 import asyncio
 import json
 from contextlib import asynccontextmanager
+from dataclasses import replace
+from datetime import datetime, timezone
 from typing import Any, Protocol
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from octagon.live.schema import EventSnapshot, envelope, error_envelope
+from octagon.live.schema import EventSnapshot, envelope, error_envelope, fingerprint
 
 VIEWER = """<!doctype html>
 <html lang="en">
@@ -125,6 +127,10 @@ class Hub:
         self.clients: set[WebSocket] = set()
         self.latest: dict[str, Any] | None = None
         self.seq = 0
+        # When ESPN omits its own update time: the fight data last seen and
+        # when it last changed.
+        self.last_fingerprint: str | None = None
+        self.changed_at: str | None = None
 
     async def register(self, websocket: WebSocket) -> None:
         await websocket.accept()
@@ -204,9 +210,27 @@ def _collect(collector: Collector, hub: Hub) -> dict[str, Any]:
         snapshot = collector.snapshot()
     except Exception as exc:
         return error_envelope(str(exc), hub.seq, getattr(collector, "source", "unknown"))
+    if snapshot.captured_at is None:
+        snapshot = replace(snapshot, captured_at=_last_change(snapshot, hub))
     return envelope(
         snapshot, source=getattr(collector, "source", "unknown"), seq=hub.seq
     )
+
+
+def _last_change(snapshot: EventSnapshot, hub: Hub) -> str:
+    """When the fight data last changed, for a packet ESPN sent without its update time.
+
+    ESPN's fightcenter stopped sending ``meta.lastUpdatedAt`` on December 12,
+    2026, and without a source time the bot refuses every fight. This is not
+    the poll time: a heartbeat with unchanged fights keeps the old time, so
+    data that stops moving still goes stale. A live round's clock changes the
+    fight data every second, so a fight in progress stays fresh.
+    """
+    current = fingerprint(snapshot)
+    if current != hub.last_fingerprint or hub.changed_at is None:
+        hub.last_fingerprint = current
+        hub.changed_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return hub.changed_at
 
 
 async def _poll(collector: Collector, hub: Hub, interval: float) -> None:
