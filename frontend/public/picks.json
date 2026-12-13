@@ -15,9 +15,12 @@
         "exact_probability": 0.07387268918969288
       },
       "weight_class": "Lightweight",
-      "result": null,
+      "result": {
+        "method": "KO/TKO",
+        "round": 1
+      },
       "bout_id": null,
-      "status": null,
+      "status": "final",
       "round": null,
       "ticker": null,
       "yes_fighter": null,
@@ -27,7 +30,7 @@
       "rules_secondary": null,
       "include": false,
       "note": "",
-      "winner": null
+      "winner": "Diego Lopes"
     },
     {
       "f1": "Alex Pereira",
@@ -42,9 +45,12 @@
         "exact_probability": 0.2083504070709039
       },
       "weight_class": "Heavyweight",
-      "result": null,
+      "result": {
+        "method": "KO/TKO",
+        "round": 2
+      },
       "bout_id": null,
-      "status": null,
+      "status": "final",
       "round": null,
       "ticker": null,
       "yes_fighter": null,
@@ -54,7 +60,7 @@
       "rules_secondary": null,
       "include": false,
       "note": "",
-      "winner": null
+      "winner": "Alex Pereira"
     },
     {
       "f1": "Brandon Moreno",
@@ -69,9 +75,12 @@
         "exact_probability": 0.45046293024131057
       },
       "weight_class": "Flyweight",
-      "result": null,
+      "result": {
+        "method": "Decision",
+        "round": 3
+      },
       "bout_id": null,
-      "status": null,
+      "status": "final",
       "round": null,
       "ticker": null,
       "yes_fighter": null,
@@ -81,7 +90,7 @@
       "rules_secondary": null,
       "include": false,
       "note": "",
-      "winner": null
+      "winner": "Brandon Moreno"
     },
     {
       "f1": "King Green",
@@ -96,9 +105,12 @@
         "exact_probability": 0.253282589285124
       },
       "weight_class": "Catchweight (165 lb)",
-      "result": null,
+      "result": {
+        "method": "Decision",
+        "round": 3
+      },
       "bout_id": null,
-      "status": null,
+      "status": "final",
       "round": null,
       "ticker": null,
       "yes_fighter": null,
@@ -108,7 +120,7 @@
       "rules_secondary": null,
       "include": false,
       "note": "",
-      "winner": null
+      "winner": "Jared Gordon"
     },
     {
       "f1": "Damian Pinas",
@@ -123,9 +135,12 @@
         "exact_probability": 0.32864491810458907
       },
       "weight_class": "Light Heavyweight",
-      "result": null,
+      "result": {
+        "method": "KO/TKO",
+        "round": 1
+      },
       "bout_id": null,
-      "status": null,
+      "status": "final",
       "round": null,
       "ticker": null,
       "yes_fighter": null,
@@ -135,7 +150,7 @@
       "rules_secondary": null,
       "include": false,
       "note": "",
-      "winner": null
+      "winner": "Damian Pinas"
     },
     {
       "f1": "Kyler Phillips",
@@ -150,9 +165,12 @@
         "exact_probability": 0.32176917436046576
       },
       "weight_class": "Bantamweight",
-      "result": null,
+      "result": {
+        "method": "Decision",
+        "round": 3
+      },
       "bout_id": null,
-      "status": null,
+      "status": "final",
       "round": null,
       "ticker": null,
       "yes_fighter": null,
@@ -162,7 +180,7 @@
       "rules_secondary": null,
       "include": false,
       "note": "",
-      "winner": null
+      "winner": "Ethyn Ewing"
     },
     {
       "f1": "Chase Hooper",
@@ -177,9 +195,12 @@
         "exact_probability": 0.2471861498476799
       },
       "weight_class": "Lightweight",
-      "result": null,
+      "result": {
+        "method": "No contest",
+        "round": 2
+      },
       "bout_id": null,
-      "status": null,
+      "status": "final",
       "round": null,
       "ticker": null,
       "yes_fighter": null,
@@ -204,9 +225,12 @@
         "exact_probability": 0.44467304745651537
       },
       "weight_class": "Bantamweight",
-      "result": null,
+      "result": {
+        "method": "Submission",
+        "round": 2
+      },
       "bout_id": null,
-      "status": null,
+      "status": "final",
       "round": null,
       "ticker": null,
       "yes_fighter": null,
@@ -216,7 +240,7 @@
       "rules_secondary": null,
       "include": false,
       "note": "",
-      "winner": null
+      "winner": "Cody Haddon"
     },
     {
       "f1": "Quentin Pasley",
@@ -231,9 +255,12 @@
         "exact_probability": 0.27812834805204745
       },
       "weight_class": "Catchweight (222 lb)",
-      "result": null,
+      "result": {
+        "method": "KO/TKO",
+        "round": 1
+      },
       "bout_id": null,
-      "status": null,
+      "status": "final",
       "round": null,
       "ticker": null,
       "yes_fighter": null,
@@ -243,7 +270,7 @@
       "rules_secondary": null,
       "include": false,
       "note": "",
-      "winner": null
+      "winner": "Junior Tafa"
     },
     {
       "f1": "Jacqueline Cavalcanti",
@@ -258,9 +285,12 @@
         "exact_probability": 0.32559890833216276
       },
       "weight_class": "Women's Bantamweight",
-      "result": null,
+      "result": {
+        "method": "Submission",
+        "round": 2
+      },
       "bout_id": null,
-      "status": null,
+      "status": "final",
       "round": null,
       "ticker": null,
       "yes_fighter": null,
@@ -270,7 +300,7 @@
       "rules_secondary": null,
       "include": false,
       "note": "",
-      "winner": null
+      "winner": "Michelle Montague"
     },
     {
       "f1": "Malcolm Wellmaker",
@@ -285,9 +315,12 @@
         "exact_probability": 0.27207470614564916
       },
       "weight_class": "Featherweight",
-      "result": null,
+      "result": {
+        "method": "Split decision",
+        "round": 3
+      },
       "bout_id": null,
-      "status": null,
+      "status": "final",
       "round": null,
       "ticker": null,
       "yes_fighter": null,
@@ -297,7 +330,7 @@
       "rules_secondary": null,
       "include": false,
       "note": "",
-      "winner": null
+      "winner": "John Yannis"
     },
     {
       "f1": "Angela Hill",
@@ -312,9 +345,12 @@
         "exact_probability": 0.5704586799856266
       },
       "weight_class": "Women's Strawweight",
-      "result": null,
+      "result": {
+        "method": "Decision",
+        "round": 3
+      },
       "bout_id": null,
-      "status": null,
+      "status": "final",
       "round": null,
       "ticker": null,
       "yes_fighter": null,
@@ -324,7 +360,7 @@
       "rules_secondary": null,
       "include": false,
       "note": "",
-      "winner": null
+      "winner": "Angela Hill"
     },
     {
       "f1": "Roque Concei\u00e7\u00e3o",
@@ -339,9 +375,12 @@
         "exact_probability": 0.1925501513902729
       },
       "weight_class": "Flyweight",
-      "result": null,
+      "result": {
+        "method": "Decision",
+        "round": 3
+      },
       "bout_id": null,
-      "status": null,
+      "status": "final",
       "round": null,
       "ticker": null,
       "yes_fighter": null,
@@ -351,7 +390,7 @@
       "rules_secondary": null,
       "include": false,
       "note": "",
-      "winner": null
+      "winner": "Roque Concei\u00e7\u00e3o"
     }
   ]
 }
